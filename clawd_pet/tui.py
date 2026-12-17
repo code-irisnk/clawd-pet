@@ -82,13 +82,6 @@ def _mini_bar(label: str, val: float, width: int = 10) -> Tuple[str, int]:
     return text, vis
 
 
-def _hearts(health: float) -> Tuple[str, int]:
-    full = max(0, min(5, int(round(health / 20.0))))
-    col = GREEN if full >= 4 else (YELLOW if full >= 2 else RED)
-    text = f"{MUTED}HP {RESET} {col}{'♥' * full}{DIM}{'♡' * (5 - full)}{RESET}"
-    return text, 9
-
-
 def _format_age(seconds: float) -> str:
     mins = int(seconds // 60)
     hours = mins // 60
@@ -669,7 +662,7 @@ class TamagotchiApp:
         hap_s, _ = _mini_bar("HAP", self.state.happiness)
         nrg_s, nrg_v = _mini_bar("NRG", self.state.energy)
         hyg_s, _ = _mini_bar("HYG", self.state.hygiene)
-        hp_s, hp_v = _hearts(self.state.health)
+        hp_s, hp_v = _mini_bar("HP", self.state.health)
         dsc_s, _ = _mini_bar("DSC", self.state.discipline)
 
         col2_start = 23
