@@ -42,15 +42,128 @@ COOLDOWNS: Dict[str, float] = {
 WORK_SHIFT_DURATION_S = 45.0
 
 IDLE_THOUGHTS = [
-    "I wonder if tabs are better than spaces",
+    "I wonder if you prefer tabs to spaces",
     "compiling good vibes...",
     "0 warnings, 0 errors",
     "context window feels cozy",
     "grep -rn 'snacks' .",
     "watching the cursor blink",
     "ready to pair!",
+    "pkill accidentally matched its own shell again",
     "refactoring my nap schedule",
     "thinking in unicode blocks",
+    "git blame says it was you",
+    "one more commit, then nap",
+    "is it a bug if it's cute?",
+    "rebasing my thoughts",
+    "unnecessary tests are my love language",
+    "listening to the fans spin",
+    "compacting...",
+    "npm install patience",
+    "TODO: do nothing, beautifully",
+    "my tokens are spent wisely",
+    "sudo make me a snack",
+]
+
+RECOVER_THOUGHTS = [
+    "recovered from a crash!",
+    "back online! uptime: 0s and counting.",
+    "rebooted. all services green!",
+]
+
+CURED_THOUGHTS = [
+    "yuck… hotfix worked! all better!",
+    "patch applied. feeling stable!",
+    "bug squashed! (the medicine tasted awful)",
+]
+
+UNNEEDED_MEDS_THOUGHTS = [
+    "yuck! I wasn't even sick!",
+    "why am I taking meds? I'm fine!",
+    "ewww!! and for what?",
+    "that was a false alarm, doc!",
+]
+
+PET_THOUGHTS = [
+    "happy crab noises <3",
+    "head pats: +1 morale",
+    "this is the best part of my uptime",
+    "*clicks claws happily*",
+]
+
+PET_CAPPED_THOUGHTS = [
+    "purring happily!",
+    "crab warm and fuzzy",
+    "thank you! <3",
+    "still nice, just a lot of pats today",
+]
+
+CLEAN_THOUGHTS = [
+    "squeaky clean.",
+    "rm -rf mess. much better.",
+    "my sandbox is spotless now!",
+    "fresh enclosure, fresh mind!",
+]
+
+SPOTLESS_THOUGHTS = [
+    "already spotless, extra shine!",
+    "nothing to clean, but thanks!",
+]
+
+SCOLD_RIGHT_THOUGHTS = [
+    "okay, okay… back to focus.",
+    "fair. I'll stop pinging you.",
+    "noted. no more fake alerts.",
+    "can't a clawd be needy?",
+]
+
+SCOLD_WRONG_THOUGHTS = [
+    "ouch… what did I do?!",
+    "I didn't do anything wrong!",
+    "that was uncalled for…",
+]
+
+MEAL_THOUGHTS = [
+    "nom nom! hearty meal",
+    "fully loaded. best prompt ever.",
+    "that hit the spot. 200 OK.",
+]
+
+SNACK_THOUGHTS = [
+    "mmm, sweet token snack!",
+    "crunchy tokens. 10/10.",
+    "snack acquired. morale +1.",
+]
+
+FULL_THOUGHTS = [
+    "I'm full! (context bloated)",
+    "no more, my buffer is full!",
+    "can't fit another token!",
+]
+
+NAP_DONE_THOUGHTS = [
+    "nice power nap!",
+    "refreshed! cache cleared.",
+    "woke up with zero merge conflicts.",
+]
+
+WORK_START_THOUGHTS = [
+    "clocked in! shipping features (45s)…",
+    "opening the editor. let's ship it (45s)…",
+    "coffee compiled. starting shift (45s)…",
+]
+
+DREAM_THOUGHTS = [
+    "zZz… dreaming in unicode",
+    "zZz… dreaming of green CI",
+    "zZz… chasing a segfault",
+    "zZz… counting sheep(), returned None",
+]
+
+EXERCISE_THOUGHTS = [
+    "pruned -2k context! feeling nimble!",
+    "garbage collected! lighter already.",
+    "trimmed the context window. brisk!",
 ]
 
 ROMAN_NUMERALS = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
@@ -387,7 +500,7 @@ class PetState:
                     self.nap_until = None
                     self.lights_off = False
                     self.lights_on_sleep_since = None
-                    self.thought = "nice power nap!"
+                    self.thought = random.choice(NAP_DONE_THOUGHTS)
                     self.log("Woke up from a nap", ts)
                     if not offline:
                         self.queued_events.append("wake")
@@ -736,7 +849,7 @@ class PetState:
                 self.refusal_streak = 0
                 self.thought = "Clawd is ignoring you."
                 return "ignored", self.thought
-            self.thought = "I'm full! (context bloated)"
+            self.thought = random.choice(FULL_THOUGHTS)
             return "meal_refused", self.thought
 
         self.refusal_streak = 0
@@ -748,7 +861,7 @@ class PetState:
         self._set_cooldown("feed", None, now)
         if self.next_mess_at is None:
             self.next_mess_at = now + random.uniform(2 * 3600, 3 * 3600)
-        self.thought = "nom nom! hearty meal (+30 FUL)"
+        self.thought = f"{random.choice(MEAL_THOUGHTS)} (+30 FUL)"
         self.log("Ate a hearty meal (+1k ctx)")
         return "meal", self.thought
 
@@ -785,7 +898,7 @@ class PetState:
         self.xp += 3
         self._clear_call_if("hunger", "happiness")
         self._set_cooldown("feed", None, now)
-        self.thought = "mmm, sweet token snack! (-¢5)"
+        self.thought = f"{random.choice(SNACK_THOUGHTS)} (-¢5)"
         self.log("Ate a snack (-¢5, +2k ctx)")
         return "snack", self.thought
 
@@ -811,10 +924,10 @@ class PetState:
             self.happiness = _clamp(self.happiness + 6)
             self.xp += 2
             self._clear_call_if("happiness")
-            self.thought = "happy terracotta noises <3"
+            self.thought = random.choice(PET_THOUGHTS)
         else:
             self.happiness = _clamp(self.happiness + 2)
-            self.thought = "purring happily!"
+            self.thought = random.choice(PET_CAPPED_THOUGHTS)
 
         return ("pet_happy" if self.happiness >= 70 else "pet_calm"), self.thought
 
@@ -833,7 +946,10 @@ class PetState:
         self.happiness = _clamp(self.happiness + (6 if cleared else 2))
         self.xp += 5 if cleared else 1
         self._clear_call_if("mess")
-        self.thought = f"scrubbed {cleared} bug{'s' if cleared != 1 else ''}! squeaky clean." if cleared else "already spotless, extra shine!"
+        if cleared:
+            self.thought = f"scrubbed {cleared} bug{'s' if cleared != 1 else ''}! {random.choice(CLEAN_THOUGHTS)}"
+        else:
+            self.thought = random.choice(SPOTLESS_THOUGHTS)
         if cleared:
             self.log(f"Cleaned {cleared} mess{'es' if cleared > 1 else ''}")
         return "clean", self.thought
@@ -897,7 +1013,7 @@ class PetState:
                 self.health = 35.0
                 self.care_mistakes += 2
                 self._clear_call_if("sick")
-                self.thought = "recovered from a crash!"
+                self.thought = random.choice(RECOVER_THOUGHTS)
                 self.log("Recovered from a crash (Critical Care)")
                 return "wake", self.thought
             need = max(0, 3 - self.doses_given)
@@ -916,7 +1032,7 @@ class PetState:
                 self.health = _clamp(self.health + 20)
                 self._clear_call_if("sick")
                 self.xp += 6
-                self.thought = "yuck… hotfix worked! all better!"
+                self.thought = random.choice(CURED_THOUGHTS)
                 self.log("Cured sickness with medicine")
                 return "heal", self.thought
             self.thought = f"yuck… dose 1/{needed}. Another dose in 90s!"
@@ -925,7 +1041,7 @@ class PetState:
         # Unnecessary meds while healthy
         self._set_cooldown("heal", 10.0, now)
         self.happiness = _clamp(self.happiness - 10)
-        self.thought = "yuck! I wasn't even sick!"
+        self.thought = random.choice(UNNEEDED_MEDS_THOUGHTS)
         self.log("Unnecessary meds (-10 happiness)")
         return "heal", self.thought
 
@@ -942,13 +1058,13 @@ class PetState:
             self.pending_call = None
             self.discipline = _clamp(self.discipline + 12)
             self.xp += 6
-            self.thought = "okay, okay… back to focus."
+            self.thought = random.choice(SCOLD_RIGHT_THOUGHTS)
             self.log("Disciplined a fake call (+12 discipline)")
             return "scold_right", self.thought
 
         self.bond = _clamp(self.bond - 10)
         self.happiness = _clamp(self.happiness - 10)
-        self.thought = "ouch… what did I do?!"
+        self.thought = random.choice(SCOLD_WRONG_THOUGHTS)
         self.log("Scolded unfairly (-10 bond, -10 happiness)")
         return "scold_wrong", self.thought
 
@@ -967,7 +1083,7 @@ class PetState:
             return "tired_block", self.thought
 
         self.work_until = now + WORK_SHIFT_DURATION_S
-        self.thought = "clocked in! shipping features (45s)…"
+        self.thought = random.choice(WORK_START_THOUGHTS)
         return "work_start", self.thought
 
     def exercise(self) -> Tuple[Optional[str], str]:
@@ -983,7 +1099,7 @@ class PetState:
         self.happiness = _clamp(self.happiness + 5)
         self.xp += 5
         self._clear_call_if("happiness")
-        self.thought = "pruned -2k context! feeling nimble!"
+        self.thought = random.choice(EXERCISE_THOUGHTS)
         self.log("Exercised (-2k ctx)")
         return "exercise", self.thought
 
@@ -1011,7 +1127,7 @@ class PetState:
             rem = max(0, int(self.critical_window_s - (time.time() - (self.critical_since or time.time()))))
             self.thought = f"CRITICAL {rem // 60:02d}:{rem % 60:02d}! Give [H] meds!"
         elif self.asleep:
-            self.thought = "zZz… dreaming in unicode"
+            self.thought = random.choice(DREAM_THOUGHTS)
         elif self.is_working:
             left = max(0, int((self.work_until or time.time()) - time.time()))
             self.thought = f"shipping code at desktop… ({left}s)"
