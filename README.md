@@ -1,39 +1,53 @@
 <p align="center">
-  <img src="assets/icon.png" alt="Clawd In Love" width="128" height="128">
+  <img src="https://raw.githubusercontent.com/code-irisnk/clawd-pet/main/assets/icon.png" alt="Clawd In Love" width="128" height="128">
 </p>
 
 <h1 align="center">clawd-pet</h1>
 
 <p align="center">
-  Anthropic's Clawd mascot as a terminal Tamagotchi pet and cowsay collection.
+  Official Clawd mascot as a terminal Tamagotchi pet, with a cowsay collection.
 </p>
 
-`clawd-pet` uses 28 pixel animations extracted from Claude Desktop and the Claude Code VS Code extension, plus the 3-row Unicode poses from Claude Code in the terminal. It runs with Python 3.10+ and the standard library only.
+`clawd-pet` has 28 pixel animations extracted from Claude Desktop and the Claude Code VS Code extension, plus the 3-row Unicode poses from Claude Code in the terminal. It needs Python 3.10 or newer and no other packages.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/code-irisnk/clawd-pet/main/assets/previews/preview-tamagotchi.gif" alt="Clawd Tamagotchi care and compact mode preview" width="320">
+  &nbsp;
+  <img src="https://raw.githubusercontent.com/code-irisnk/clawd-pet/main/assets/previews/preview-minigame.gif" alt="Clawd Hula Hop mini-game and exercise preview" width="320">
+</p>
 
 ## Install
+
+Run the pet without installing anything:
+
+```bash
+uvx clawd-pet
+```
+
+Or install it with pip:
+
+```bash
+pip install clawd-pet
+clawd-pet
+```
+
+The `clawdsay` command and the cowfiles are not in the PyPI package. To use them, clone the repo:
 
 ```bash
 git clone https://github.com/code-irisnk/clawd-pet.git
 cd clawd-pet
-
 ./bin/clawd-pet
 ./bin/clawdsay "Hello from Clawd!"
 ```
 
-To add both commands to your `PATH`:
+To put both commands on your `PATH`:
 
 ```bash
 ln -sf "$PWD/bin/clawd-pet" ~/.local/bin/clawd-pet
 ln -sf "$PWD/bin/clawdsay" ~/.local/bin/clawdsay
 ```
 
-You can also install the Python package in editable mode:
-
-```bash
-pip install -e .
-```
-
-`clawdsay` requires `cowsay` on your system.
+`clawdsay` needs `cowsay` installed on your system.
 
 ## Tamagotchi
 
@@ -43,19 +57,19 @@ clawd-pet --mode compact # 3-row Claude Code terminal mode
 clawd-pet --poses        # print the compact terminal poses
 ```
 
-Clawd picks all 28 animations on its own from its mood, vitals, schedule, care actions, and mini-games. The player cannot manually switch animations.
+Clawd chooses each of the 28 animations itself, based on its mood, vitals, schedule, care actions, and mini-games. You cannot switch animations by hand.
 
-State is saved to `~/.local/share/clawd-pet/state.json` with deterministic offline catch-up when you reopen the app.
+State is saved to `~/.local/share/clawd-pet/state.json`. When you reopen the app, it replays the time you were away.
 
 ### Gameplay
 
 - Vitals track fullness, happiness, energy, hygiene, health, discipline, bond, context weight, credits, and floor messes.
 - Five age stages run from Hatchling to Elder, with care-based titles and traits (Staff Engineer, Vibe Coder, Night Owl, Rubber Duck, Legacy Code).
 - Bedtime and wake schedules follow local wall time. Leaving lights on past bedtime causes late-night coding, and turning lights off during the day lets a tired Clawd nap.
-- Real attention calls flag unmet needs, while occasional fake calls reward discipline when scolded.
+- Real attention calls mean a need is unmet. Fake calls happen now and then, and scolding one raises discipline.
 - Play opens three mini-games (Which Way?, Ship It!, Hula Hop) and Exercise to shed excess context weight.
 - Work runs a 45-second desktop shift that earns credits for snacks.
-- Sickness requires medicine on a 90-second cooldown. Reaching zero health opens a Critical Care rescue window; failing it logs the pet in the Hall of Fame and starts a new generation.
+- Sickness needs medicine, with a 90-second cooldown between doses. At zero health, a Critical Care window opens. If you fail it, the pet goes into the Hall of Fame and a new generation starts.
 
 ### Controls
 
@@ -80,6 +94,10 @@ State is saved to `~/.local/share/clawd-pet/state.json` with deterministic offli
 
 `cows/` contains 35 canonical cowfiles (7 compact terminal poses and all 28 HD animation hero frames), plus legacy aliases listed in [cows/ALIASES.md](cows/ALIASES.md).
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/code-irisnk/clawd-pet/main/assets/previews/preview-cowsay.png" alt="clawdsay preview with compact, sleepy, and eureka cowfiles" width="360">
+</p>
+
 ```bash
 clawdsay --list
 clawdsay "Hello from Clawd!"
@@ -99,21 +117,21 @@ COWPATH="$PWD/cows:$COWPATH" cowsay -f clawd "Hi!"
 
 ## Development
 
-To preview animations outside the Tamagotchi:
+Preview animations outside the game:
 
 ```bash
 python3 -m clawd_pet.gallery --list
 python3 -m clawd_pet.gallery breakdance
 ```
 
-To re-extract animations from local Claude Desktop and Claude Code VS Code installs and rebuild the cowfiles:
+Re-extract the animations from local Claude Desktop and Claude Code VS Code installs, then rebuild the cowfiles:
 
 ```bash
 python3 -m clawd_pet.rip_assets
 python3 -m clawd_pet.cowsay_gen
 ```
 
-To run the test suite:
+Run the tests:
 
 ```bash
 python3 -m unittest discover -s tests -v

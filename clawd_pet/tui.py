@@ -760,9 +760,9 @@ class TamagotchiApp:
         pad = " " * left_margin
 
         buf = ["\x1b[?2026h\x1b[H\x1b[2J"]
-        buf.append("\n" * top_margin)
-        for line in lines:
-            buf.append(pad + line + "\r\n")
+        if top_margin:
+            buf.append("\r\n" * top_margin)
+        buf.append("\r\n".join(pad + line for line in lines))
         buf.append("\x1b[?2026l")
         sys.stdout.write("".join(buf))
         sys.stdout.flush()

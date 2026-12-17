@@ -5,11 +5,15 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "clawd-pet"
 version = "0.2.0"
-description = "Official Claude Code Clawd mascot as a terminal-only Tamagotchi pet and cowsay collection"
+description = "Official Clawd mascot as a terminal Tamagotchi pet"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {text = "MIT"}
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/code-irisnk/clawd-pet"
+Issues = "https://github.com/code-irisnk/clawd-pet/issues"
 
 [project.scripts]
 clawd-pet = "clawd_pet.cli:main"
