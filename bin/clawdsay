@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
+COWS_DIR="${PROJECT_DIR}/cows"
+
+export COWPATH="${COWS_DIR}${COWPATH:+:$COWPATH}"
+
+CMD="cowsay"
+HAS_COW_FLAG=0
+ARGS=()
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --think)
+      CMD="cowthink"
+      shift
+      ;;
+    --list)
+      echo "Clawd cowfiles in ${COWS_DIR}:"
+      ls -1 "${COWS_DIR}" | sed 's/\.cow$//'
+      exit 0
+      ;;
+    -f)
+      HAS_COW_FLAG=1
+      ARGS+=("$1")
+      shift
+      if [[ $# -gt 0 ]]; then
+        ARGS+=("$1")
+        shift
+      fi
+      ;;
+    *)
+      ARGS+=("$1")
+      shift
+      ;;
+  esac
+done
+
+if [[ $HAS_COW_FLAG -eq 0 ]]; then
+  exec "$CMD" -f clawd "${ARGS[@]}"
+else
+  exec "$CMD" "${ARGS[@]}"
+fi

@@ -1,0 +1,264 @@
+"""Comprehensive tests for Clawd Pet overhaul: catalog, sprites, pet v2, behavior, minigames, TUI, cowsay."""
+
+from __future__ import annotations
+
+import json
+import random
+import re
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from clawd_pet.animations import ANIM_CATALOG, ANIM_LIST
+from clawd_pet.behavior import BehaviorEngine
+from clawd_pet.cowsay_gen import LEGACY_ALIASES, generate_all
+from clawd_pet.minigames import HulaHopGame, ShipItGame, WhichWayGame
+from clawd_pet.pet import PetState, load_state, save_state
+from clawd_pet.pixel_renderer import get_pixel_animation, load_ripped_animations
+from clawd_pet.sprites import ANIMATIONS, Pose, render_pose
+from clawd_pet.tui import BOX_WIDTH, ENCLOSURE_INNER, HD_STAGE_ROWS, TamagotchiApp
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def strip_ansi(s: str) -> str:
+    return ANSI_RE.sub("", s)
+
+
+class TestAnimationCatalog(unittest.TestCase):
+    def test_all_28_ripped_animations_are_mapped_one_to_one(self) -> None:
+        raw = load_ripped_animations()
+        self.assertEqual(len(raw), 28)
+        self.assertEqual(len(ANIM_LIST), 28)
+        catalog_sources = {a.source for a in ANIM_LIST}
+        self.assertEqual(catalog_sources, set(raw.keys()))
+
+        for meta in ANIM_LIST:
+            px = get_pixel_animation(meta.id)
+            self.assertIsNotNone(px, f"Missing pixel animation for {meta.id}")
+            assert px is not None
+            self.assertLessEqual(px.w, ENCLOSURE_INNER, f"{meta.id} width cropped")
+            self.assertLessEqual((px.h + 1) // 2, HD_STAGE_ROWS, f"{meta.id} height cropped")
+            self.assertIn(meta.compact, ANIMATIONS, f"{meta.id} compact fallback {meta.compact!r} missing")
+            # Verify normal and flipped rendering fit exact enclosure dimensions
+            for flip in (False, True):
+                rows = px.render_frame(meta.hero_frame, target_w=ENCLOSURE_INNER, target_h_rows=HD_STAGE_ROWS, flip=flip)
+                self.assertEqual(len(rows), HD_STAGE_ROWS)
+                for row in rows:
+                    self.assertEqual(len(strip_ansi(row)), ENCLOSURE_INNER)
+
+
+class TestCompactSprites(unittest.TestCase):
+    def test_compact_closed_and_squint_eyes_and_geometry(self) -> None:
+        for aname, poses in ANIMATIONS.items():
+            self.assertGreater(len(poses), 0)
+            for idx, pose in enumerate(poses):
+                rows = render_pose(pose, color=True)
+                self.assertEqual(len(rows), 4)
+                vis_rows = [strip_ansi(r) for r in rows]
+                for r in vis_rows:
+                    self.assertEqual(len(r), 9)
+                head_r, body_r, feet_r = (vis_rows[0], vis_rows[1], vis_rows[2]) if pose.jump else (vis_rows[1], vis_rows[2], vis_rows[3])
+                self.assertNotIn("█████", head_r, f"{aname}[{idx}] faceless")
+                self.assertNotIn("▖", body_r, f"{aname}[{idx}] detached left arm")
+                self.assertNotIn("▗", body_r, f"{aname}[{idx}] detached right arm")
+                self.assertEqual(feet_r[1], " ")
+                self.assertEqual(feet_r[7], " ")
+
+        # Verify thin closed eyes (─ or _) instead of giant half-cell black blocks
+        closed_head = strip_ansi(render_pose(Pose(eyes="closed"), color=False)[1])
+        self.assertTrue("─███─" in closed_head or "_███_" in closed_head, f"Unexpected closed eyes: {closed_head!r}")
+
+        # Verify >< squint eyes
+        squint_head = strip_ansi(render_pose(Pose(eyes="squint"), color=False)[1])
+        self.assertIn(">███<", squint_head)
+
+
+class TestPetV2AndMigration(unittest.TestCase):
+    def test_v1_migration_creates_backup_and_preserves_state(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "state.json"
+            now = time.time()
+            v1 = {
+                "name": "OldClawd",
+                "hunger": 72.0,
+                "happiness": 64.0,
+                "energy": 55.0,
+                "hygiene": 80.0,
+                "messes": 1,
+                "sleeping": False,
+                "sick": False,
+                "xp": 45,
+                "born_at": now - 4 * 86400,
+                "last_tick": now - 30,
+                "thought": "from v1",
+            }
+            p.write_text(json.dumps(v1), encoding="utf-8")
+            loaded = load_state(p, now=now)
+            self.assertTrue((Path(td) / "state.v1.bak").exists())
+            self.assertEqual(loaded.name, "OldClawd")
+            self.assertEqual(loaded.stage, "teen")
+            self.assertEqual(loaded.title, "Intern")
+            self.assertEqual(loaded.xp, 45)
+            self.assertAlmostEqual(loaded.hunger, 72.0, delta=1.0)
+
+    def test_offline_catchup_is_fair_and_never_kills_offline(self) -> None:
+        now = time.time()
+        pet = PetState(born_at=now - 5 * 86400, last_tick=now - 48 * 3600, sick=True, health=20.0)
+        summary = pet.simulate_offline(now=now)
+        self.assertIsNotNone(summary)
+        assert summary is not None
+        self.assertFalse(pet.deprecated)
+        self.assertGreaterEqual(pet.health, 1.0)
+        self.assertTrue(pet.is_critical)
+        self.assertEqual(pet.critical_window_s, 7200.0)  # 2h rescue window
+
+    def test_care_actions_refusal_discipline_work_and_new_gen(self) -> None:
+        pet = PetState(hunger=98.0, credits=20, discipline=30.0)
+        # 3 full refusals escalate to ignored -> facepalm
+        ev1, _ = pet.feed_meal()
+        self.assertEqual(ev1, "meal_refused")
+        pet.cooldowns.clear()
+        ev2, _ = pet.feed_meal()
+        self.assertEqual(ev2, "meal_refused")
+        pet.cooldowns.clear()
+        ev3, msg3 = pet.feed_meal()
+        self.assertEqual(ev3, "ignored")
+        self.assertIn("ignoring", msg3)
+
+        # Fake call disciplined properly boosts discipline
+        pet.pending_call = {"kind": "fake", "fake": True, "since": time.time(), "mistake_counted": False}
+        ev_d, _ = pet.discipline_scold()
+        self.assertEqual(ev_d, "scold_right")
+        self.assertEqual(pet.discipline, 42.0)
+
+        # Work shift starts and finishes with credits
+        ev_w, _ = pet.start_work()
+        self.assertEqual(ev_w, "work_start")
+        self.assertTrue(pet.is_working)
+        pet._finish_work_shift(time.time(), random.Random(1))
+        self.assertGreater(pet.credits, 20)
+
+        # Deprecation -> New Generation
+        pet._deprecate(time.time())
+        self.assertTrue(pet.deprecated)
+        self.assertEqual(len(pet.hall_of_fame), 1)
+        pet.start_new_generation()
+        self.assertEqual(pet.generation, 2)
+        self.assertFalse(pet.deprecated)
+        self.assertFalse(pet.hatched)
+
+
+class TestTUIAndMiniGames(unittest.TestCase):
+    def test_no_manual_animation_switching_and_anti_mash(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            app = TamagotchiApp(state_path=Path(td) / "state.json", mode="hd")
+            app.behavior.busy_until = 0.0
+            before = app.behavior.current.anim_id
+
+            # None of the old manual animation selector keys may change the animation
+            for forbidden in ("a", ",", ".", "left", "right", " "):
+                app.handle_keys([forbidden])
+                self.assertEqual(app.behavior.current.anim_id, before, f"Key {forbidden!r} must not switch animation")
+
+            # Button mashing burst collapses to 1 action per frame + triggers action lock
+            bond_before = app.state.bond
+            app.handle_keys(["b", "b", "b", "b", "b"])
+            self.assertEqual(app.state.bond, bond_before + 4.0)
+            self.assertTrue(app.behavior.is_busy())
+            # Another mash while busy is ignored
+            app.handle_keys(["b"])
+            self.assertEqual(app.state.bond, bond_before + 4.0)
+
+    def test_all_tui_scenes_align_to_exact_box_width(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            for mode in ("hd", "compact"):
+                app = TamagotchiApp(state_path=Path(td) / f"{mode}.json", mode=mode)
+                for scene in ("main", "feed_menu", "play_menu", "info", "help", "reset_confirm", "deprecated"):
+                    app.scene = scene
+                    if scene == "info":
+                        for pg in (0, 1, 2):
+                            app.info_page = pg
+                            for idx, line in enumerate(app.render_lines()):
+                                self.assertEqual(len(strip_ansi(line)), BOX_WIDTH, f"{mode}/info/{pg} L{idx}")
+                    else:
+                        for idx, line in enumerate(app.render_lines()):
+                            self.assertEqual(len(strip_ansi(line)), BOX_WIDTH, f"{mode}/{scene} L{idx}: {strip_ansi(line)!r}")
+
+    def test_three_minigames_complete_cleanly(self) -> None:
+        pet = PetState()
+        beh = BehaviorEngine(rng=random.Random(42))
+
+        # 1. Which Way? perfect run
+        g1 = WhichWayGame(pet, beh, rng=random.Random(7))
+        t = time.monotonic()
+        while not g1.done:
+            if g1.phase == "cue":
+                g1.handle_key(g1.target_dir, t)
+            t += 0.6
+            g1.update(t)
+        self.assertIsNotNone(g1.result)
+        assert g1.result is not None
+        self.assertEqual(g1.result.end_event, "game_perfect")
+
+        # 2. Ship It! flawless run
+        g2 = ShipItGame(pet, beh, rng=random.Random(7))
+        t = time.monotonic()
+        g2.handle_key(g2.target_key, t)
+        g2.update(g2.end_at + 0.1)
+        self.assertTrue(g2.done)
+        assert g2.result is not None
+        self.assertEqual(g2.result.end_event, "game_spark")
+
+        # 3. Hula Hop full combo
+        g3 = HulaHopGame(pet, beh, rng=random.Random(7))
+        for bt in g3.beats:
+            g3.handle_key(" ", bt)
+            g3.update(bt + 0.01)
+        g3.update(g3.beats[-1] + 0.2)
+        self.assertTrue(g3.done)
+        assert g3.result is not None
+        self.assertEqual(g3.result.end_event, "game_breakdance")
+
+
+class TestCowsay(unittest.TestCase):
+    def test_all_canonical_cowfiles_and_aliases_run_with_cowsay(self) -> None:
+        cows_dir = PROJECT_ROOT / "cows"
+        written = generate_all(cows_dir)
+        # 7 compact + 28 HD canonical cowfiles
+        self.assertEqual(len(written), 35)
+        self.assertTrue((cows_dir / "ALIASES.md").exists())
+
+        clawdsay = PROJECT_ROOT / "bin" / "clawdsay"
+        # Test all compact cows + representative HD cows + all legacy aliases
+        sample = [
+            "clawd", "clawd-plain", "clawd-arms-up", "clawd-look-left", "clawd-look-right",
+            "clawd-sleepy", "clawd-squint",
+            "clawd-sway", "clawd-eureka", "clawd-late-night-coding", "clawd-sleeping",
+            "clawd-waking-up", "clawd-confetti", "clawd-breakdance",
+            *[a[:-4] for a in LEGACY_ALIASES],
+        ]
+        for stem in sample:
+            proc = subprocess.run(
+                [str(clawdsay), "-f", stem, "Hello Clawd!"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("Hello Clawd!", proc.stdout)
+
+        proc_tired = subprocess.run(
+            [str(clawdsay), "-t", "--think", "Need nap"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertIn("Need nap", proc_tired.stdout)
+        self.assertIn("─", proc_tired.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

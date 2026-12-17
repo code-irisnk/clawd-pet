@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "clawd-pet"
+version = "0.2.0"
+description = "Official Claude Code Clawd mascot as a terminal-only Tamagotchi pet and cowsay collection"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = []
+
+[project.scripts]
+clawd-pet = "clawd_pet.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["clawd_pet*"]
+
+[tool.setuptools.package-data]
+clawd_pet = ["ripped_animations.json"]

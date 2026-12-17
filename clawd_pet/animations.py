@@ -1,0 +1,66 @@
+"""Single source of truth for all 28 official ripped Clawd animations.
+
+Maps untouched source keys in ripped_animations.json to canonical snake_case IDs,
+accurate human-readable display names, gameplay roles, hero frames, and compact fallbacks.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Dict, List, Optional
+
+
+@dataclass(frozen=True)
+class Anim:
+    id: str                  # canonical snake_case ID
+    label: str               # human-readable display name
+    source: str              # exact key in ripped_animations.json (never modified)
+    role: str                # ambient | reaction | care | game | lifecycle | sleep
+    loops: int               # 0 = loop until replaced; N = one-shot N cycles
+    fps: float               # playback rate
+    compact: str             # compact-mode fallback sequence name in sprites.ANIMATIONS
+    hero_frame: int          # representative frame for cowsay & previews
+    flippable: bool = False  # render-time horizontal mirror allowed (JSON untouched)
+    compact_prop: str = ""   # optional enclosure prop in compact mode (e.g. '⌨')
+
+
+ANIM_LIST: List[Anim] = [
+    Anim("sway",              "Swaying",           "Swaying",               "ambient",   0, 12.0, "idle",      18),
+    Anim("glance",            "Glancing",          "LookingAroundEyesOnly", "ambient",   1, 12.0, "look",      14),
+    Anim("look_around",       "Looking Around",    "LookingAround",         "ambient",   1, 12.0, "look",       0),
+    Anim("walk",              "Walking",           "Walking",               "ambient",   2, 12.0, "waddle",    10, flippable=True),
+    Anim("crab_walk",         "Crab Walk",         "CrabWalking",           "ambient",   2, 12.0, "waddle",     8),
+    Anim("run",               "Running",           "Running",               "care",      2, 12.0, "waddle",     8, flippable=True),
+    Anim("jump",              "Jumping",           "Jumping",               "care",      1, 12.0, "jump",      10),
+    Anim("turn",              "Turning Around",    "Turning",               "game",      1, 12.0, "look",      12),
+    Anim("point",             "Pointing",          "Pointing",              "reaction",  1, 12.0, "arms_up",   21, flippable=True),
+    Anim("excited",           "Excited",           "Excited",               "care",      2, 12.0, "celebrate", 10),
+    Anim("jump_happy",        "Happy Jump",        "JumpingHappy",          "reaction",  1, 12.0, "celebrate", 10),
+    Anim("dance_happy",       "Happy Dance",       "DancingHappy",          "reaction",  2, 12.0, "celebrate", 16),
+    Anim("wave",              "Waving",            "Waving",                "reaction",  2, 12.0, "wave",       7),
+    Anim("think",             "Thinking",          "Thinking",              "ambient",   1, 12.0, "look",      19),
+    Anim("eureka",            "Eureka!",           "Lightbulb",             "reaction",  1, 12.0, "arms_up",   27),
+    Anim("desktop_work",      "Desktop Work",      "Desktop",               "care",      0, 12.0, "idle",      40, compact_prop="⌨"),
+    Anim("laptop",            "Laptop Coding",     "Laptop",                "game",      0, 12.0, "idle",      20, compact_prop="⌨"),
+    Anim("late_night_coding", "Late-Night Coding", "VSCodeLaptop",          "ambient",   0, 12.0, "idle",      20, compact_prop="⌨"),
+    Anim("hula",              "Hula",              "Hula",                  "game",      0, 12.0, "celebrate", 19),
+    Anim("breakdance",        "Breakdance",        "BreakDancing",          "reaction",  1, 12.0, "celebrate", 74),
+    Anim("confetti",          "Confetti!",         "Confetti",              "lifecycle", 1, 12.0, "celebrate", 15),
+    Anim("sparkler",          "Sparkler",          "Spark",                 "lifecycle", 1, 12.0, "arms_up",   33),
+    Anim("disappointed",      "Disappointed",      "Disappointed",          "reaction",  1, 12.0, "sad",       22),
+    Anim("facepalm",          "Facepalm",          "Facepalm",              "reaction",  1, 12.0, "squint",    17),
+    Anim("dizzy",             "Dizzy",             "Dizzy",                 "reaction",  0, 12.0, "sick",      16),
+    Anim("meditate",          "Meditating",        "Meditating",            "ambient",   0, 12.0, "sleepy",    30),
+    Anim("sleeping",          "Sleeping",          "VSCodeSleep",           "sleep",     0, 12.0, "sleep",     20),
+    Anim("waking_up",         "Waking Up",         "VSCodeWake",            "lifecycle", 1, 12.0, "wave",      30),
+]
+
+ANIM_CATALOG: Dict[str, Anim] = {a.id: a for a in ANIM_LIST}
+BY_SOURCE_KEY: Dict[str, Anim] = {a.source: a for a in ANIM_LIST}
+
+
+def resolve_anim(key: str) -> Optional[Anim]:
+    """Resolve either a canonical ID (e.g. 'eureka') or raw JSON source key (e.g. 'Lightbulb')."""
+    if key in ANIM_CATALOG:
+        return ANIM_CATALOG[key]
+    return BY_SOURCE_KEY.get(key)
