@@ -1,14 +1,16 @@
 """Official Claude Code Clawd mascot geometry, poses, and compact terminal animations.
 
 Canonical 3-row Unicode block silhouette from Claude Code (2.0.0 – 2.1.108):
-    default:    ▐▛███▜▌  / ▝▜█████▛▘ /   ▘▘ ▝▝
-    look-left:  ▐▟███▟▌  / ▝▜█████▛▘ /   ▘▘ ▝▝
-    look-right: ▐▙███▙▌  / ▝▜█████▛▘ /   ▘▘ ▝▝
-    arms-up:   ▗▟▛███▜▙▖ /  ▜█████▛  /   ▘▘ ▝▝
+    default:        ▐▛███▜▌  / ▝▜█████▛▘ /   ▘▘ ▝▝
+    look-left:      ▐▜███▜▌  / ▝▜█████▛▘ /   ▘▘ ▝▝
+    look-right:     ▐▛███▛▌  / ▝▜█████▛▘ /   ▘▘ ▝▝
+    look-top-left:  ▐▟███▟▌  / ▝▜█████▛▘ /   ▘▘ ▝▝
+    look-top-right: ▐▙███▙▌  / ▝▜█████▛▘ /   ▘▘ ▝▝
+    arms-up:       ▗▟▛███▜▙▖ /  ▜█████▛  /   ▘▘ ▝▝
 
 Expressive compact eye states (closed/drowsy/squint) draw dark glyphs directly on
 a terracotta (#D97757) background so closed eyes look like thin dashes/underscores
-(─ / _ / ▁) and squints look like > < rather than giant half-cell black blocks.
+(━ / _ / ▁) and squints/dead use bold glyphs (> <, ✖) rather than half-cell blocks.
 """
 
 from __future__ import annotations
@@ -42,18 +44,18 @@ def _dim_rgb(rgb: RGB, factor: float = 0.65) -> RGB:
 
 
 def _closed_eye_glyph() -> str:
-    """Use ─ normally, falling back to ASCII _ in CJK locales where ─ can be wide."""
+    """Use ━ normally, falling back to ASCII _ in CJK locales where box lines can be wide."""
     lang = (os.environ.get("LC_ALL") or os.environ.get("LANG") or "").lower()
     if any(code in lang for code in ("ja", "zh", "ko")):
         return "_"
-    return "─"
+    return "━"
 
 
 @dataclass(frozen=True)
 class Pose:
     """Single compact terminal pose rendered into a fixed 4-row x 9-col canvas."""
 
-    eyes: str = "normal"       # normal, left, right, half_lid, low_lid, closed, squint, dead
+    eyes: str = "normal"       # normal, left, right, top_left, top_right, half_lid, low_lid, closed, squint, dead
     left_arm: str = "mid"      # mid (▝ on row 2), up (▗▟ on row 1)
     right_arm: str = "mid"     # mid (▘ on row 2), up (▙▖ on row 1)
     feet: str = "stand"        # stand, walk_a, walk_b
@@ -70,16 +72,18 @@ class Pose:
 def _eye_spec(eyes: str) -> Tuple[str, str, Tuple[int, ...]]:
     closed_ch = _closed_eye_glyph()
     specs: Dict[str, Tuple[str, str, Tuple[int, ...]]] = {
-        "normal":   ("▛███▜", "cutout", (0, 4)),
-        "left":     ("▟███▟", "cutout", (0, 4)),
-        "right":    ("▙███▙", "cutout", (0, 4)),
-        "half_lid": ("▄███▄", "ink",    (0, 4)),
-        "low_lid":  ("▁███▁", "ink",    (0, 4)),
-        "closed":   (f"{closed_ch}███{closed_ch}", "ink", (0, 4)),
-        "blink":    (f"{closed_ch}███{closed_ch}", "ink", (0, 4)),
-        "sleepy":   ("▁███▁", "ink",    (0, 4)),
-        "squint":   (">███<", "ink",    (0, 4)),
-        "dead":     ("×███×", "ink",    (0, 4)),
+        "normal":    ("▛███▜", "cutout", (0, 4)),
+        "left":      ("▜███▜", "cutout", (0, 4)),
+        "right":     ("▛███▛", "cutout", (0, 4)),
+        "top_left":  ("▟███▟", "cutout", (0, 4)),
+        "top_right": ("▙███▙", "cutout", (0, 4)),
+        "half_lid":  ("▄███▄", "ink",    (0, 4)),
+        "low_lid":   ("▁███▁", "ink",    (0, 4)),
+        "closed":    (f"{closed_ch}███{closed_ch}", "ink", (0, 4)),
+        "blink":     (f"{closed_ch}███{closed_ch}", "ink", (0, 4)),
+        "sleepy":    ("▁███▁", "ink",    (0, 4)),
+        "squint":    (">███<", "ink",    (0, 4)),
+        "dead":      ("✖███✖", "ink",    (0, 4)),
     }
     return specs.get(eyes, specs["normal"])
 
@@ -99,7 +103,7 @@ def _colorize_head(
     for i, ch in enumerate(core):
         if i in eye_indices:
             if eye_mode == "ink":
-                parts.append(f"{bg(body)}{fg(CLAWD_EYE_FG_RGB)}{ch}{RESET}")
+                parts.append(f"\x1b[1m{bg(body)}{fg(CLAWD_EYE_FG_RGB)}{ch}{RESET}")
             else:
                 parts.append(f"{bg(CLAWD_EYE_BG_RGB)}{fg(body)}{ch}{RESET}")
         else:
@@ -164,12 +168,15 @@ STEP = 0.06
 
 ANIMATIONS: Dict[str, List[Pose]] = {
     "idle": [
-        Pose(eyes="normal", duration=STEP * 12),
-        Pose(eyes="right",  duration=STEP * 5),
-        Pose(eyes="left",   duration=STEP * 5),
-        Pose(eyes="normal", duration=STEP * 8),
-        Pose(eyes="closed", duration=STEP * 2),
-        Pose(eyes="normal", duration=STEP * 8),
+        Pose(eyes="normal",    duration=STEP * 10),
+        Pose(eyes="right",     duration=STEP * 5),
+        Pose(eyes="left",      duration=STEP * 5),
+        Pose(eyes="normal",    duration=STEP * 7),
+        Pose(eyes="closed",    duration=STEP * 2),
+        Pose(eyes="normal",    duration=STEP * 6),
+        Pose(eyes="top_left",  duration=STEP * 4),
+        Pose(eyes="top_right", duration=STEP * 4),
+        Pose(eyes="normal",    duration=STEP * 7),
     ],
     "jump": [
         Pose(eyes="normal", duration=STEP * 2),
@@ -180,9 +187,37 @@ ANIMATIONS: Dict[str, List[Pose]] = {
         Pose(eyes="normal", duration=STEP * 2),
     ],
     "look": [
-        Pose(eyes="right",  duration=STEP * 5),
-        Pose(eyes="left",   duration=STEP * 5),
-        Pose(eyes="normal", duration=STEP * 2),
+        Pose(eyes="left",      duration=STEP * 5),
+        Pose(eyes="top_left",  duration=STEP * 4),
+        Pose(eyes="top_right", duration=STEP * 4),
+        Pose(eyes="right",     duration=STEP * 5),
+        Pose(eyes="normal",    duration=STEP * 3),
+    ],
+    "think": [
+        Pose(eyes="top_left",  duration=0.34, particle="?"),
+        Pose(eyes="top_left",  duration=0.28, particle="·"),
+        Pose(eyes="top_right", duration=0.34, particle="?"),
+        Pose(eyes="normal",    duration=0.24),
+    ],
+    "point": [
+        Pose(eyes="right", right_arm="up", duration=0.28, particle="!"),
+        Pose(eyes="right", right_arm="up", duration=0.24),
+        Pose(eyes="normal", duration=0.20),
+    ],
+    "eureka": [
+        Pose(eyes="top_left", duration=0.26, particle="?"),
+        Pose(eyes="top_right", duration=0.22, particle="·"),
+        Pose(eyes="squint", left_arm="up", right_arm="up", jump=True, duration=0.26, particle="✦"),
+        Pose(eyes="normal", left_arm="up", right_arm="up", duration=0.24, particle="!"),
+        Pose(eyes="normal", duration=0.20),
+    ],
+    "typing": [
+        Pose(eyes="normal", left_arm="up",  duration=0.14, particle="⌨"),
+        Pose(eyes="normal", right_arm="up", duration=0.14, particle="·"),
+        Pose(eyes="left",   left_arm="up",  duration=0.14, particle="⌨"),
+        Pose(eyes="right",  right_arm="up", duration=0.14, particle="˚"),
+        Pose(eyes="closed",                 duration=0.12, particle="·"),
+        Pose(eyes="normal", left_arm="up",  duration=0.14, particle="⌨"),
     ],
     "arms_up": [
         Pose(left_arm="up", right_arm="up", duration=STEP * 6),
@@ -195,6 +230,19 @@ ANIMATIONS: Dict[str, List[Pose]] = {
         Pose(eyes="normal", duration=STEP * 2),
         Pose(eyes="squint", left_arm="up", right_arm="up", jump=True, duration=STEP * 3, particle="✦"),
         Pose(eyes="normal", duration=STEP * 3),
+    ],
+    "dance": [
+        Pose(eyes="squint", left_arm="up",  feet="walk_a", dx=-1, duration=0.16, particle="♪"),
+        Pose(eyes="normal", right_arm="up", feet="walk_b", dx=0,  duration=0.16, particle="♫"),
+        Pose(eyes="squint", right_arm="up", feet="walk_a", dx=1,  duration=0.16, particle="♪"),
+        Pose(eyes="normal", left_arm="up",  feet="walk_b", dx=0,  duration=0.16, particle="♫"),
+        Pose(eyes="squint", left_arm="up",  right_arm="up", jump=True, duration=0.18, particle="✦"),
+    ],
+    "confetti": [
+        Pose(eyes="squint", left_arm="up", right_arm="up", jump=True, duration=0.18, particle="✦·"),
+        Pose(eyes="normal", left_arm="up",  duration=0.14, particle="·˚"),
+        Pose(eyes="squint", left_arm="up", right_arm="up", jump=True, duration=0.18, particle="˚✦"),
+        Pose(eyes="normal", right_arm="up", duration=0.14, particle="·✦"),
     ],
     "wave": [
         Pose(right_arm="up",  duration=0.18),
@@ -220,7 +268,7 @@ ANIMATIONS: Dict[str, List[Pose]] = {
         Pose(eyes="squint", duration=0.16,  particle="nom"),
         Pose(eyes="squint", left_arm="up", right_arm="up", jump=True, duration=0.20, particle="✦"),
     ],
-    # New compact drowsy sequence: open -> half-lid -> low-lid -> closed -> closed -> low-lid
+    # Compact drowsy sequence: open -> half-lid -> low-lid -> closed -> closed -> low-lid
     "sleepy": [
         Pose(eyes="normal",   duration=0.36),
         Pose(eyes="half_lid", duration=0.33),
@@ -229,7 +277,27 @@ ANIMATIONS: Dict[str, List[Pose]] = {
         Pose(eyes="closed",   duration=0.40, sag=True, particle="z"),
         Pose(eyes="low_lid",  duration=0.33),
     ],
-    # New compact >< squint sequence (happy pet, snack, wince)
+    "meditate": [
+        Pose(eyes="closed", duration=0.55, particle="·"),
+        Pose(eyes="closed", duration=0.55, particle="˚"),
+        Pose(eyes="closed", duration=0.55, particle="✦"),
+        Pose(eyes="closed", duration=0.55, particle="˚"),
+    ],
+    "wake": [
+        Pose(eyes="closed",   duration=0.28, sag=True),
+        Pose(eyes="low_lid",  duration=0.22),
+        Pose(eyes="half_lid", duration=0.22),
+        Pose(eyes="normal",   duration=0.20),
+        Pose(eyes="squint", left_arm="up", right_arm="up", duration=0.28, particle="·˚"),
+        Pose(eyes="normal",   duration=0.20),
+    ],
+    "facepalm": [
+        Pose(eyes="half_lid", duration=0.22),
+        Pose(eyes="squint", left_arm="up", duration=0.32, particle="..."),
+        Pose(eyes="squint", left_arm="up", sag=True, duration=0.32, particle="ugh"),
+        Pose(eyes="normal", duration=0.20),
+    ],
+    # Compact >< squint sequence (happy pet, snack, wince)
     "squint": [
         Pose(eyes="squint", duration=0.18),
         Pose(eyes="squint", left_arm="up", right_arm="up", duration=0.20, particle="♥"),

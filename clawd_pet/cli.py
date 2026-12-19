@@ -17,9 +17,12 @@ def print_poses(color: bool = True) -> None:
         ("default", Pose()),
         ("look-left", Pose(eyes="left")),
         ("look-right", Pose(eyes="right")),
+        ("look-top-left", Pose(eyes="top_left")),
+        ("look-top-right", Pose(eyes="top_right")),
         ("arms-up", Pose(left_arm="up", right_arm="up")),
         ("sleep", Pose(eyes="closed")),
         ("squint", Pose(eyes="squint")),
+        ("dead", Pose(eyes="dead")),
     ]
     per_row = 3
     for start in range(0, len(specs), per_row):

@@ -68,13 +68,23 @@ class TestCompactSprites(unittest.TestCase):
                 self.assertEqual(feet_r[1], " ")
                 self.assertEqual(feet_r[7], " ")
 
-        # Verify thin closed eyes (─ or _) instead of giant half-cell black blocks
+        # Verify thin closed eyes (━ or _) instead of giant half-cell black blocks
         closed_head = strip_ansi(render_pose(Pose(eyes="closed"), color=False)[1])
-        self.assertTrue("─███─" in closed_head or "_███_" in closed_head, f"Unexpected closed eyes: {closed_head!r}")
+        self.assertTrue("━███━" in closed_head or "_███_" in closed_head, f"Unexpected closed eyes: {closed_head!r}")
 
-        # Verify >< squint eyes
+        # Verify >< squint and heavy ✖✖ dead eyes at outer slots and bold ANSI on sleep/squint/dead
         squint_head = strip_ansi(render_pose(Pose(eyes="squint"), color=False)[1])
         self.assertIn(">███<", squint_head)
+        dead_head = strip_ansi(render_pose(Pose(eyes="dead"), color=False)[1])
+        self.assertIn("✖███✖", dead_head)
+        for eye_name in ("closed", "squint", "dead"):
+            self.assertIn("\x1b[1m", render_pose(Pose(eyes=eye_name), color=True)[1])
+
+        # Verify horizontal vs top-diagonal look eye cutouts
+        self.assertIn("▜███▜", strip_ansi(render_pose(Pose(eyes="left"), color=False)[1]))
+        self.assertIn("▛███▛", strip_ansi(render_pose(Pose(eyes="right"), color=False)[1]))
+        self.assertIn("▟███▟", strip_ansi(render_pose(Pose(eyes="top_left"), color=False)[1]))
+        self.assertIn("▙███▙", strip_ansi(render_pose(Pose(eyes="top_right"), color=False)[1]))
 
 
 class TestPetV2AndMigration(unittest.TestCase):
@@ -228,14 +238,15 @@ class TestCowsay(unittest.TestCase):
     def test_all_canonical_cowfiles_and_aliases_run_with_cowsay(self) -> None:
         cows_dir = PROJECT_ROOT / "cows"
         written = generate_all(cows_dir)
-        # 7 compact + 28 HD canonical cowfiles
-        self.assertEqual(len(written), 35)
+        # 9 compact + 28 HD canonical cowfiles
+        self.assertEqual(len(written), 37)
         self.assertTrue((cows_dir / "ALIASES.md").exists())
 
         clawdsay = PROJECT_ROOT / "bin" / "clawdsay"
         # Test all compact cows + representative HD cows + all legacy aliases
         sample = [
             "clawd", "clawd-plain", "clawd-arms-up", "clawd-look-left", "clawd-look-right",
+            "clawd-look-top-left", "clawd-look-top-right",
             "clawd-sleepy", "clawd-squint",
             "clawd-sway", "clawd-eureka", "clawd-late-night-coding", "clawd-sleeping",
             "clawd-waking-up", "clawd-confetti", "clawd-breakdance",
@@ -257,7 +268,7 @@ class TestCowsay(unittest.TestCase):
             check=True,
         )
         self.assertIn("Need nap", proc_tired.stdout)
-        self.assertIn("─", proc_tired.stdout)
+        self.assertIn("━", proc_tired.stdout)
 
 
 class TestWindowsCompat(unittest.TestCase):

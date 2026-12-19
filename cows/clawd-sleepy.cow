@@ -4,9 +4,9 @@ use utf8;
 binmode(STDOUT, ":utf8") unless grep { /utf-?8/i } PerlIO::get_layers(STDOUT);
 $c = "\e[38;2;217;119;87m";
 $e = "\e[48;2;20;20;19m\e[38;2;217;119;87m";
-$i = "\e[48;2;217;119;87m\e[38;2;26;26;26m";
+$i = "\e[1m\e[48;2;217;119;87m\e[38;2;26;26;26m";
 $r = "\e[0m";
-$face = "${i}─${r}${c}███${i}─${r}${c}";
+$face = "${i}━${r}${c}███${i}━${r}${c}";
 $the_cow = <<"EOC";
    $thoughts
     $thoughts ${c}▐${face}▌${r}
