@@ -31,6 +31,19 @@ pip install clawd-pet
 clawd-pet
 ```
 
+On Arch Linux, install the [`clawd-pet`](https://aur.archlinux.org/packages/clawd-pet) AUR package by [code-irisnk](https://github.com/code-irisnk):
+
+```bash
+paru -S clawd-pet
+```
+
+On Windows, install from the personal [`code-irisnk/scoop-bucket`](https://github.com/code-irisnk/scoop-bucket) Scoop bucket:
+
+```powershell
+scoop bucket add irisnk https://github.com/code-irisnk/scoop-bucket
+scoop install irisnk/clawd-pet
+```
+
 The `clawdsay` command and the cowfiles are not in the PyPI package. To use them, clone the repo:
 
 ```bash
