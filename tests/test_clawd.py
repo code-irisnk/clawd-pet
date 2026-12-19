@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import random
 import re
+import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -231,6 +233,9 @@ class TestCowsay(unittest.TestCase):
         # 7 compact + 28 HD canonical cowfiles
         self.assertEqual(len(written), 35)
         self.assertTrue((cows_dir / "ALIASES.md").exists())
+
+        if sys.platform == "win32" or shutil.which("cowsay") is None:
+            self.skipTest("bin/clawdsay requires a POSIX shell and cowsay")
 
         clawdsay = PROJECT_ROOT / "bin" / "clawdsay"
         # Test all compact cows + representative HD cows + all legacy aliases
