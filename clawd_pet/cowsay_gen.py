@@ -34,7 +34,7 @@ def build_compact_cowfile(pose_name: str = "default", color: bool = True) -> str
         lines.extend([
             f'$c = "{c_body}";',
             f'$e = "{c_bg}{c_body}";',
-            f'$i = "{c_body_bg}{c_ink}";',
+            f'$i = "\\e[1m{c_body_bg}{c_ink}";',
             '$r = "\\e[0m";',
         ])
     else:
@@ -46,10 +46,18 @@ def build_compact_cowfile(pose_name: str = "default", color: bool = True) -> str
         ])
 
     if pose_name == "look-left":
-        lines.append('$face = "${e}▟${r}${c}███${e}▟${r}${c}";')
+        lines.append('$face = "${e}▜${r}${c}███${e}▜${r}${c}";')
         head_row = "    $thoughts ${c}▐${face}▌${r}"
         body_row = "     ${c}▝▜█████▛▘${r}"
     elif pose_name == "look-right":
+        lines.append('$face = "${e}▛${r}${c}███${e}▛${r}${c}";')
+        head_row = "    $thoughts ${c}▐${face}▌${r}"
+        body_row = "     ${c}▝▜█████▛▘${r}"
+    elif pose_name == "look-top-left":
+        lines.append('$face = "${e}▟${r}${c}███${e}▟${r}${c}";')
+        head_row = "    $thoughts ${c}▐${face}▌${r}"
+        body_row = "     ${c}▝▜█████▛▘${r}"
+    elif pose_name == "look-top-right":
         lines.append('$face = "${e}▙${r}${c}███${e}▙${r}${c}";')
         head_row = "    $thoughts ${c}▐${face}▌${r}"
         body_row = "     ${c}▝▜█████▛▘${r}"
@@ -58,7 +66,7 @@ def build_compact_cowfile(pose_name: str = "default", color: bool = True) -> str
         head_row = "    $thoughts${c}▗▟${face}▙▖${r}"
         body_row = "     ${c} ▜█████▛ ${r}"
     elif pose_name == "sleepy":
-        lines.append('$face = "${i}─${r}${c}███${i}─${r}${c}";')
+        lines.append('$face = "${i}━${r}${c}███${i}━${r}${c}";')
         head_row = "    $thoughts ${c}▐${face}▌${r}"
         body_row = "     ${c}▝▜█████▛▘${r}"
     elif pose_name == "squint":
@@ -67,8 +75,8 @@ def build_compact_cowfile(pose_name: str = "default", color: bool = True) -> str
         body_row = "     ${c}▝▜█████▛▘${r}"
     else:
         lines.append('$face = "${e}▛${r}${c}███${e}▜${r}${c}";')
-        lines.append('$face = "${i}×${r}${c}███${i}×${r}${c}" if $eyes eq "xx";')
-        lines.append('$face = "${i}─${r}${c}███${i}─${r}${c}" if $eyes eq "--";')
+        lines.append('$face = "${i}✖${r}${c}███${i}✖${r}${c}" if $eyes eq "xx";')
+        lines.append('$face = "${i}━${r}${c}███${i}━${r}${c}" if $eyes eq "--";')
         lines.append('$face = "${i}>${r}${c}███${i}<${r}${c}" if $eyes eq "OO" || $eyes eq "@@";')
         lines.append('$face = "${i}▁${r}${c}███${i}▁${r}${c}" if $eyes eq "==";')
         head_row = "    $thoughts ${c}▐${face}▌${r}"
@@ -115,6 +123,8 @@ COMPACT_COW_SPECS: List[Tuple[str, str, bool]] = [
     ("clawd-arms-up.cow", "arms-up", True),
     ("clawd-look-left.cow", "look-left", True),
     ("clawd-look-right.cow", "look-right", True),
+    ("clawd-look-top-left.cow", "look-top-left", True),
+    ("clawd-look-top-right.cow", "look-top-right", True),
     ("clawd-sleepy.cow", "sleepy", True),
     ("clawd-squint.cow", "squint", True),
 ]
