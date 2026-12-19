@@ -10,15 +10,22 @@ from __future__ import annotations
 import datetime
 import os
 import re
-import select
 import shutil
 import signal
 import sys
-import termios
 import time
-import tty
 from pathlib import Path
 from typing import List, Optional, Tuple
+
+IS_WINDOWS = sys.platform == "win32"
+
+if IS_WINDOWS:
+    import ctypes
+    import msvcrt
+else:
+    import select
+    import termios
+    import tty
 
 from .animations import ANIM_CATALOG
 from .behavior import BehaviorEngine
@@ -149,6 +156,76 @@ def _parse_keys(raw: bytes) -> List[str]:
     return keys
 
 
+_WIN_ARROW_MAP = {
+    "H": "up",
+    "P": "down",
+    "K": "left",
+    "M": "right",
+}
+
+
+def _enable_windows_vt_mode() -> Optional[int]:
+    """Enable ANSI escape processing on Windows stdout and return the previous mode."""
+    if not IS_WINDOWS:
+        return None
+    try:
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        handle = kernel32.GetStdHandle(-11)  # STD_OUTPUT_HANDLE
+        if handle in (0, -1):
+            return None
+        mode = ctypes.c_uint32()
+        if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            return None
+        old_mode = int(mode.value)
+        new_mode = old_mode | 0x0004  # ENABLE_VIRTUAL_TERMINAL_PROCESSING
+        if new_mode != old_mode:
+            kernel32.SetConsoleMode(handle, new_mode)
+        return old_mode
+    except (AttributeError, OSError):
+        return None
+
+
+def _restore_windows_vt_mode(old_mode: Optional[int]) -> None:
+    if not IS_WINDOWS or old_mode is None:
+        return
+    try:
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        handle = kernel32.GetStdHandle(-11)  # STD_OUTPUT_HANDLE
+        if handle not in (0, -1):
+            kernel32.SetConsoleMode(handle, old_mode)
+    except (AttributeError, OSError):
+        pass
+
+
+def _parse_windows_key(ch: str, ext: Optional[str] = None) -> Optional[str]:
+    """Map a character (and optional extended scan code) from msvcrt.getwch() to a key token."""
+    if ch in ("\x00", "\xe0"):
+        return _WIN_ARROW_MAP.get(ext) if ext is not None else None
+    if ch == "\x1b":
+        return "escape"
+    if ch == "\x03":
+        return "ctrl_c"
+    if ch in ("\r", "\n"):
+        return "enter"
+    if ch in ("\x08", "\x7f"):
+        return "backspace"
+    if len(ch) == 1 and 32 <= ord(ch) < 127:
+        return ch
+    return None
+
+
+def _drain_windows_input() -> List[str]:
+    """Non-blocking drain of queued keypresses on Windows via msvcrt."""
+    keys: List[str] = []
+    while msvcrt.kbhit():
+        ch = msvcrt.getwch()
+        ext = msvcrt.getwch() if ch in ("\x00", "\xe0") and msvcrt.kbhit() else None
+        token = _parse_windows_key(ch, ext)
+        if token:
+            keys.append(token)
+    return keys
+
+
 class TamagotchiApp:
     def __init__(
         self,
@@ -198,6 +275,9 @@ class TamagotchiApp:
             self.behavior.emit("greet")
 
     def _flush_stdin(self) -> None:
+        if IS_WINDOWS:
+            _drain_windows_input()
+            return
         if self._fd is not None:
             try:
                 termios.tcflush(self._fd, termios.TCIFLUSH)
@@ -760,8 +840,11 @@ class TamagotchiApp:
         sys.stdout.write("".join(buf))
         sys.stdout.flush()
 
-    def _drain_input(self, fd: int) -> List[str]:
+    def _drain_input(self, fd: Optional[int]) -> List[str]:
         """Non-blocking drain of all queued input bytes in the current frame."""
+        if IS_WINDOWS:
+            return _drain_windows_input()
+        assert fd is not None
         chunks: List[bytes] = []
         while True:
             rlist, _, _ = select.select([fd], [], [], 0.0)
@@ -810,9 +893,16 @@ class TamagotchiApp:
         if not sys.stdin.isatty() or not sys.stdout.isatty():
             raise RuntimeError("clawd-pet interactive mode requires a TTY (use --poses or python3 -m clawd_pet.gallery).")
 
-        fd = sys.stdin.fileno()
-        self._fd = fd
-        old_settings = termios.tcgetattr(fd)
+        fd: Optional[int] = None
+        old_settings = None
+        old_vt_mode: Optional[int] = None
+
+        if IS_WINDOWS:
+            old_vt_mode = _enable_windows_vt_mode()
+        else:
+            fd = sys.stdin.fileno()
+            self._fd = fd
+            old_settings = termios.tcgetattr(fd)
 
         def _stop(_signum: int, _frame: object) -> None:
             self.running = False
@@ -821,7 +911,8 @@ class TamagotchiApp:
         prev_term = signal.signal(signal.SIGTERM, _stop)
 
         try:
-            tty.setraw(fd)
+            if not IS_WINDOWS and fd is not None:
+                tty.setraw(fd)
             sys.stdout.write("\x1b[?1049h\x1b[?25l")
             sys.stdout.flush()
 
@@ -838,14 +929,21 @@ class TamagotchiApp:
                 self.step_frame(frame_start)
                 self._draw()
 
-                # Fixed 15 FPS pacing; wake early if input arrives
+                # Fixed 15 FPS pacing; wake early if input arrives (POSIX)
                 elapsed = time.monotonic() - frame_start
                 sleep_s = max(0.005, FRAME_DT - elapsed)
-                select.select([fd], [], [], sleep_s)
+                if IS_WINDOWS:
+                    time.sleep(sleep_s)
+                else:
+                    assert fd is not None
+                    select.select([fd], [], [], sleep_s)
         finally:
             save_state(self.state, self.state_path)
             self._fd = None
-            termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
+            if IS_WINDOWS:
+                _restore_windows_vt_mode(old_vt_mode)
+            elif fd is not None and old_settings is not None:
+                termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
             sys.stdout.write("\x1b[?25h\x1b[?1049l")
             sys.stdout.flush()
             signal.signal(signal.SIGINT, prev_int)

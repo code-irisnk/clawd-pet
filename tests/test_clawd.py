@@ -18,7 +18,7 @@ from clawd_pet.minigames import HulaHopGame, ShipItGame, WhichWayGame
 from clawd_pet.pet import PetState, load_state, save_state
 from clawd_pet.pixel_renderer import get_pixel_animation, load_ripped_animations
 from clawd_pet.sprites import ANIMATIONS, Pose, render_pose
-from clawd_pet.tui import BOX_WIDTH, ENCLOSURE_INNER, HD_STAGE_ROWS, TamagotchiApp
+from clawd_pet.tui import BOX_WIDTH, ENCLOSURE_INNER, HD_STAGE_ROWS, TamagotchiApp, _parse_windows_key
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -258,6 +258,52 @@ class TestCowsay(unittest.TestCase):
         )
         self.assertIn("Need nap", proc_tired.stdout)
         self.assertIn("─", proc_tired.stdout)
+
+
+class TestWindowsCompat(unittest.TestCase):
+    def test_parse_windows_key_mappings(self) -> None:
+        self.assertEqual(_parse_windows_key("\xe0", "H"), "up")
+        self.assertEqual(_parse_windows_key("\xe0", "P"), "down")
+        self.assertEqual(_parse_windows_key("\xe0", "K"), "left")
+        self.assertEqual(_parse_windows_key("\x00", "M"), "right")
+        self.assertIsNone(_parse_windows_key("\x00", "Z"))
+        self.assertEqual(_parse_windows_key("\x1b"), "escape")
+        self.assertEqual(_parse_windows_key("\x03"), "ctrl_c")
+        self.assertEqual(_parse_windows_key("\r"), "enter")
+        self.assertEqual(_parse_windows_key("\n"), "enter")
+        self.assertEqual(_parse_windows_key("\x08"), "backspace")
+        self.assertEqual(_parse_windows_key("\x7f"), "backspace")
+        self.assertEqual(_parse_windows_key("q"), "q")
+        self.assertEqual(_parse_windows_key(" "), " ")
+        self.assertIsNone(_parse_windows_key("\x01"))
+
+    def test_tui_imports_and_drains_on_simulated_win32(self) -> None:
+        script = """
+import ctypes, datetime, os, re, shutil, signal, sys, time, types
+from pathlib import Path
+
+sys.platform = "win32"
+for mod in ("termios", "tty", "select"):
+    sys.modules[mod] = None
+
+queue = ["\\xe0", "K", "q", "\\r"]
+msvcrt = types.ModuleType("msvcrt")
+msvcrt.kbhit = lambda: bool(queue)
+msvcrt.getwch = lambda: queue.pop(0)
+sys.modules["msvcrt"] = msvcrt
+
+from clawd_pet.tui import IS_WINDOWS, _drain_windows_input
+assert IS_WINDOWS is True
+assert _drain_windows_input() == ["left", "q", "enter"]
+assert _drain_windows_input() == []
+"""
+        proc = subprocess.run(
+            ["python3", "-c", script],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, f"stderr: {proc.stderr}")
 
 
 if __name__ == "__main__":
