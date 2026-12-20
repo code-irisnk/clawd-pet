@@ -163,6 +163,38 @@ class TestPetV2AndMigration(unittest.TestCase):
         self.assertFalse(pet.deprecated)
         self.assertFalse(pet.hatched)
 
+    def test_sitter_offline_does_not_double_count_paused_age(self) -> None:
+        now = time.time()
+        pet = PetState(born_at=now - 7200, last_tick=now - 3600)
+        pet.sitter_active = True
+        pet.sitter_since = now - 3600
+
+        # Simulate reopening after 1h away in sitter mode
+        pet.simulate_offline(now=now)
+        self.assertAlmostEqual(pet.age_paused_s, 0.0, delta=1.0)
+        self.assertAlmostEqual(pet.age_seconds, 3600.0, delta=2.0)
+
+        # Resuming sitter mode records the pause once
+        pet.toggle_sitter()
+        self.assertFalse(pet.sitter_active)
+        self.assertAlmostEqual(pet.age_paused_s, 3600.0, delta=2.0)
+        self.assertAlmostEqual(pet.age_seconds, 3600.0, delta=2.0)
+
+    def test_critical_care_recovers_immediately_when_fed_after_three_doses(self) -> None:
+        now = time.time()
+        pet = PetState(hunger=10.0, health=0.0, sick=True, critical_since=now - 60, doses_given=2)
+        ev_med, _ = pet.give_medicine()
+        self.assertEqual(ev_med, "heal")
+        self.assertTrue(pet.is_critical)
+        self.assertEqual(pet.doses_given, 3)
+
+        ev_feed, _ = pet.feed_meal()
+        self.assertEqual(ev_feed, "wake")
+        self.assertFalse(pet.is_critical)
+        self.assertFalse(pet.sick)
+        self.assertEqual(pet.health, 35.0)
+        self.assertEqual(pet.doses_given, 0)
+
 
 class TestTUIAndMiniGames(unittest.TestCase):
     def test_no_manual_animation_switching_and_anti_mash(self) -> None:
