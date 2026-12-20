@@ -70,7 +70,7 @@ clawd-pet --mode compact # 3-row Claude Code terminal mode
 clawd-pet --poses        # print the compact terminal poses
 ```
 
-Clawd chooses each of the 28 animations itself, based on its mood, vitals, schedule, care actions, and mini-games. You cannot switch animations by hand.
+Clawd chooses each of the 34 animations itself, based on its mood, vitals, schedule, care actions, and mini-games. You cannot switch animations by hand.
 
 State is saved to `~/.local/share/clawd-pet/state.json`. When you reopen the app, it replays the time you were away.
 
@@ -105,7 +105,7 @@ State is saved to `~/.local/share/clawd-pet/state.json`. When you reopen the app
 
 ## Cowsay
 
-`cows/` contains 35 canonical cowfiles (7 compact terminal poses and all 28 HD animation hero frames), plus legacy aliases listed in [cows/ALIASES.md](cows/ALIASES.md).
+`cows/` contains 43 canonical cowfiles (9 compact terminal poses and all 34 HD animation hero frames), plus legacy aliases listed in [cows/ALIASES.md](cows/ALIASES.md).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/code-irisnk/clawd-pet/main/assets/previews/preview-cowsay.png" alt="clawdsay preview with compact, sleepy, and eureka cowfiles" width="360">
