@@ -100,13 +100,37 @@ def _format_age(seconds: float) -> str:
     return f"{mins}m"
 
 
+def _truncate_ansi(content: str, width: int) -> str:
+    """Truncate a string containing ANSI SGR escapes to at most `width` visible chars."""
+    if width <= 0:
+        return ""
+    out: List[str] = []
+    vis = 0
+    pos = 0
+    saw_ansi = False
+    for m in ANSI_RE.finditer(content):
+        chunk = content[pos : m.start()]
+        if chunk:
+            take = min(len(chunk), width - vis)
+            if take > 0:
+                out.append(chunk[:take])
+                vis += take
+            if vis >= width:
+                break
+        out.append(m.group(0))
+        saw_ansi = True
+        pos = m.end()
+    if vis < width and pos < len(content):
+        out.append(content[pos : pos + (width - vis)])
+    if saw_ansi:
+        out.append(RESET)
+    return "".join(out)
+
+
 def _fit_box(content: str, width: int = ENCLOSURE_INNER) -> str:
     vis = len(_strip_ansi(content))
     if vis > width:
-        # Trim plain text safely if no ANSI escapes, else pad 0
-        if "\x1b" not in content:
-            return content[:width]
-        return content
+        return _truncate_ansi(content, width)
     return content + (" " * (width - vis))
 
 
@@ -255,7 +279,7 @@ class TamagotchiApp:
         self._last_sim_s: float = time.monotonic()
         self._last_thought_at: float = time.monotonic()
         self._last_save_at: float = time.monotonic()
-        self._last_draw_meta: Optional[Tuple[int, int, str, str]] = None
+        self._last_draw_meta: Optional[Tuple[int, int, str, str, bool]] = None
 
         # Startup greeting / welcome-back flow
         if self.state.deprecated:
@@ -826,14 +850,30 @@ class TamagotchiApp:
             bot,
         ]
 
+    def _render_too_small(self, cols: int, rows: int, need_h: int) -> List[str]:
+        hint = "Press [M] for compact or [Q] to quit." if self.mode == "hd" else "Resize terminal or press [Q] to quit."
+        raw_lines = [
+            f"Terminal too small ({cols}x{rows}).",
+            f"Need at least {BOX_WIDTH}x{need_h}.",
+            hint,
+        ]
+        return [line[: max(1, cols)] for line in raw_lines[: max(1, rows)]]
+
     def _draw(self) -> None:
         cols, rows = shutil.get_terminal_size(fallback=(80, 32))
         lines = self.render_lines()
-        top_margin = max(0, (rows - len(lines)) // 2)
-        left_margin = max(0, (cols - BOX_WIDTH) // 2)
+        need_h = len(lines)
+        too_small = cols < BOX_WIDTH or rows < need_h
+        if too_small:
+            lines = self._render_too_small(cols, rows, need_h)
+            top_margin = max(0, (rows - len(lines)) // 2)
+            left_margin = 0
+        else:
+            top_margin = max(0, (rows - len(lines)) // 2)
+            left_margin = max(0, (cols - BOX_WIDTH) // 2)
         pad = " " * left_margin
 
-        draw_meta = (cols, rows, self.scene, self.mode)
+        draw_meta = (cols, rows, self.scene, self.mode, too_small)
         clear_seq = "\x1b[2J" if draw_meta != self._last_draw_meta else ""
         self._last_draw_meta = draw_meta
 

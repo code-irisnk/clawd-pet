@@ -19,7 +19,9 @@ while [[ $# -gt 0 ]]; do
       ;;
     --list)
       echo "Clawd cowfiles in ${COWS_DIR}:"
-      ls -1 "${COWS_DIR}" | sed 's/\.cow$//'
+      for f in "${COWS_DIR}"/*.cow; do
+        [[ -e "$f" ]] && basename "$f" .cow
+      done
       exit 0
       ;;
     -f)

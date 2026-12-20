@@ -188,17 +188,23 @@ class TestTUIAndMiniGames(unittest.TestCase):
     def test_all_tui_scenes_align_to_exact_box_width(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             for mode in ("hd", "compact"):
-                app = TamagotchiApp(state_path=Path(td) / f"{mode}.json", mode=mode)
-                for scene in ("main", "feed_menu", "play_menu", "info", "help", "reset_confirm", "deprecated"):
-                    app.scene = scene
-                    if scene == "info":
-                        for pg in (0, 1, 2):
-                            app.info_page = pg
+                for name in (None, "VeryLongClawdName"):
+                    app = TamagotchiApp(state_path=Path(td) / f"{mode}-{name or 'default'}.json", name=name, mode=mode)
+                    for scene in ("main", "feed_menu", "play_menu", "info", "help", "reset_confirm", "deprecated"):
+                        app.scene = scene
+                        if scene == "info":
+                            for pg in (0, 1, 2):
+                                app.info_page = pg
+                                for idx, line in enumerate(app.render_lines()):
+                                    self.assertEqual(len(strip_ansi(line)), BOX_WIDTH, f"{mode}/info/{pg} L{idx}")
+                        else:
                             for idx, line in enumerate(app.render_lines()):
-                                self.assertEqual(len(strip_ansi(line)), BOX_WIDTH, f"{mode}/info/{pg} L{idx}")
-                    else:
-                        for idx, line in enumerate(app.render_lines()):
-                            self.assertEqual(len(strip_ansi(line)), BOX_WIDTH, f"{mode}/{scene} L{idx}: {strip_ansi(line)!r}")
+                                self.assertEqual(len(strip_ansi(line)), BOX_WIDTH, f"{mode}/{scene} L{idx}: {strip_ansi(line)!r}")
+
+            small = app._render_too_small(30, 10, 33)
+            self.assertLessEqual(len(small), 10)
+            for line in small:
+                self.assertLessEqual(len(line), 30)
 
     def test_three_minigames_complete_cleanly(self) -> None:
         pet = PetState()
@@ -267,6 +273,15 @@ class TestCowsay(unittest.TestCase):
                 check=True,
             )
             self.assertIn("Hello Clawd!", proc.stdout)
+
+        proc_list = subprocess.run(
+            [str(clawdsay), "--list"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertNotIn("ALIASES.md", proc_list.stdout)
+        self.assertIn("clawd-eureka", proc_list.stdout)
 
         proc_tired = subprocess.run(
             [str(clawdsay), "-t", "--think", "Need nap"],
