@@ -31,10 +31,10 @@ def strip_ansi(s: str) -> str:
 
 
 class TestAnimationCatalog(unittest.TestCase):
-    def test_all_28_ripped_animations_are_mapped_one_to_one(self) -> None:
+    def test_all_34_ripped_animations_are_mapped_one_to_one(self) -> None:
         raw = load_ripped_animations()
-        self.assertEqual(len(raw), 28)
-        self.assertEqual(len(ANIM_LIST), 28)
+        self.assertEqual(len(raw), 34)
+        self.assertEqual(len(ANIM_LIST), 34)
         catalog_sources = {a.source for a in ANIM_LIST}
         self.assertEqual(catalog_sources, set(raw.keys()))
 
@@ -240,8 +240,8 @@ class TestCowsay(unittest.TestCase):
     def test_all_canonical_cowfiles_and_aliases_run_with_cowsay(self) -> None:
         cows_dir = PROJECT_ROOT / "cows"
         written = generate_all(cows_dir)
-        # 9 compact + 28 HD canonical cowfiles
-        self.assertEqual(len(written), 37)
+        # 9 compact + 34 HD canonical cowfiles
+        self.assertEqual(len(written), 43)
         self.assertTrue((cows_dir / "ALIASES.md").exists())
 
         if sys.platform == "win32" or shutil.which("cowsay") is None:
@@ -255,6 +255,8 @@ class TestCowsay(unittest.TestCase):
             "clawd-sleepy", "clawd-squint",
             "clawd-sway", "clawd-eureka", "clawd-late-night-coding", "clawd-sleeping",
             "clawd-waking-up", "clawd-confetti", "clawd-breakdance",
+            "clawd-lurking", "clawd-racing-car", "clawd-reading", "clawd-soccer",
+            "clawd-coffee", "clawd-cooking",
             *[a[:-4] for a in LEGACY_ALIASES],
         ]
         for stem in sample:
@@ -320,6 +322,60 @@ assert _drain_windows_input() == []
             text=True,
         )
         self.assertEqual(proc.returncode, 0, f"stderr: {proc.stderr}")
+
+
+class TestSickBehaviorStability(unittest.TestCase):
+    def test_sick_does_not_flicker_or_jump_during_bedtime_or_calls(self) -> None:
+        from clawd_pet.behavior import BehaviorEngine
+
+        state = PetState(name="SickClawd")
+        state.sick = True
+        state.energy = 80.0
+        state.lights_off = False
+        state.pending_call = {"kind": "sick", "raised_at": 0.0, "label": "Needs medicine"}
+        # Force bedtime window (in_bed=True, drowsy=False)
+        state.schedule_window = lambda now=None: (True, False)  # type: ignore[method-assign]
+
+        eng = BehaviorEngine()
+        eng.next_ambient_switch = 0.0
+
+        t0 = time.monotonic() + 20.0
+        eng.update(state, now=t0)
+        self.assertEqual(eng.active_clip().anim_id, "dizzy")
+        self.assertEqual(eng.active_clip().loops, 0)
+
+        seen_indices = []
+        for step in range(1, 30):
+            t = t0 + step * (1.0 / 15.0)
+            eng.update(state, now=t)
+            clip = eng.active_clip()
+            self.assertEqual(clip.anim_id, "dizzy")
+            self.assertEqual(clip.loops, 0)
+            self.assertEqual(eng.x_offset, 0)
+            _, idx, _ = eng.current_hd_frame(now=t)
+            seen_indices.append(idx)
+
+        # Verify frames actually advance instead of resetting to 0
+        self.assertGreater(len(set(seen_indices)), 5)
+
+    def test_sick_tired_block_transitions_cleanly_without_sway_flash(self) -> None:
+        from clawd_pet.behavior import BehaviorEngine
+
+        state = PetState(name="SickClawd")
+        state.sick = True
+        state.schedule_window = lambda now=None: (False, True)  # type: ignore[method-assign]
+
+        eng = BehaviorEngine()
+        t0 = 200.0
+        eng.emit("tired_block", now=t0)
+        self.assertEqual(eng.active_clip().anim_id, "dizzy")
+        self.assertEqual(eng.active_clip().loops, 1)
+
+        # Jump past the 1-loop duration
+        t_after = t0 + 10.0
+        eng.update(state, now=t_after)
+        self.assertEqual(eng.active_clip().anim_id, "dizzy")
+        self.assertEqual(eng.active_clip().loops, 0)
 
 
 if __name__ == "__main__":

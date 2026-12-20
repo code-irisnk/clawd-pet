@@ -255,6 +255,7 @@ class TamagotchiApp:
         self._last_sim_s: float = time.monotonic()
         self._last_thought_at: float = time.monotonic()
         self._last_save_at: float = time.monotonic()
+        self._last_draw_meta: Optional[Tuple[int, int, str, str]] = None
 
         # Startup greeting / welcome-back flow
         if self.state.deprecated:
@@ -832,11 +833,15 @@ class TamagotchiApp:
         left_margin = max(0, (cols - BOX_WIDTH) // 2)
         pad = " " * left_margin
 
-        buf = ["\x1b[?2026h\x1b[H\x1b[2J"]
+        draw_meta = (cols, rows, self.scene, self.mode)
+        clear_seq = "\x1b[2J" if draw_meta != self._last_draw_meta else ""
+        self._last_draw_meta = draw_meta
+
+        buf = ["\x1b[?2026h\x1b[H", clear_seq]
         if top_margin:
-            buf.append("\r\n" * top_margin)
-        buf.append("\r\n".join(pad + line for line in lines))
-        buf.append("\x1b[?2026l")
+            buf.append("\x1b[K\r\n" * top_margin)
+        buf.append("\r\n".join(f"{pad}{line}\x1b[K" for line in lines))
+        buf.append("\x1b[J\x1b[?2026l")
         sys.stdout.write("".join(buf))
         sys.stdout.flush()
 

@@ -39,6 +39,8 @@ MOOD_AMBIENT: Dict[str, List[Tuple[str, int]]] = {
         ("run", 2),
         ("crab_walk", 2),
         ("hula", 1),
+        ("soccer", 2),
+        ("racing_car", 1),
     ],
     "Content": [
         ("sway", 5),
@@ -47,6 +49,9 @@ MOOD_AMBIENT: Dict[str, List[Tuple[str, int]]] = {
         ("crab_walk", 2),
         ("think", 1),
         ("turn", 1),
+        ("reading", 2),
+        ("cooking", 2),
+        ("coffee", 1),
     ],
     "Bored": [
         ("look_around", 4),
@@ -54,23 +59,27 @@ MOOD_AMBIENT: Dict[str, List[Tuple[str, int]]] = {
         ("turn", 2),
         ("think", 2),
         ("walk", 1),
+        ("lurking", 3),
+        ("reading", 1),
     ],
     "Grumpy": [
         ("disappointed", 3),
         ("glance", 2),
         ("sway", 1),
+        ("lurking", 2),
     ],
     "Tired": [
         ("meditate", 3),
         ("sway", 2),
+        ("coffee", 2),
     ],
 }
 
 TRAIT_BONUSES: Dict[str, Dict[str, int]] = {
-    "staff_engineer": {"desktop_work": 3, "eureka": 3},
-    "vibe_coder": {"hula": 3, "breakdance": 1},
-    "rubber_duck": {"meditate": 3, "think": 3},
-    "night_owl": {"late_night_coding": 3},
+    "staff_engineer": {"desktop_work": 3, "eureka": 3, "coffee": 2, "reading": 2},
+    "vibe_coder": {"hula": 3, "breakdance": 1, "cooking": 3, "racing_car": 2},
+    "rubber_duck": {"meditate": 3, "think": 3, "reading": 3, "lurking": 2},
+    "night_owl": {"late_night_coding": 3, "coffee": 3, "lurking": 2},
 }
 
 
@@ -281,9 +290,14 @@ class BehaviorEngine:
             return
 
         # Priority 4: Sick loop (unless a one-shot reaction like medicine facepalm is playing)
-        if state.sick and self.current.anim_id != "dizzy":
-            if self.current.loops == 0 or self._is_current_finished(t):
-                self._start_chain([ClipSpec("dizzy", loops=0)], now=t)
+        if state.sick:
+            if self.current.anim_id != "dizzy" or self.current.loops > 0:
+                if self.current.loops == 0 or self._is_current_finished(t):
+                    if self.chain:
+                        self.current = self.chain.pop(0)
+                        self.started_at = t
+                    else:
+                        self._start_chain([ClipSpec("dizzy", loops=0)], now=t)
             return
 
         # Advance active one-shot chain

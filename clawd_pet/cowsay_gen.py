@@ -151,7 +151,7 @@ def generate_all(output_dir: Path) -> Dict[str, Path]:
         target.write_text(build_compact_cowfile(pose_name=pose_name, color=color), encoding="utf-8")
         written[filename] = target
 
-    # All 28 canonical HD animations from ANIM_CATALOG
+    # All 34 canonical HD animations from ANIM_CATALOG
     for meta in ANIM_LIST:
         px = get_pixel_animation(meta.id)
         if not px:

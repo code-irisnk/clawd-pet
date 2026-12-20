@@ -1,4 +1,4 @@
-"""Single source of truth for all 28 official ripped Clawd animations.
+"""Single source of truth for all 34 official ripped Clawd animations.
 
 Maps untouched source keys in ripped_animations.json to canonical snake_case IDs,
 accurate human-readable display names, gameplay roles, hero frames, and compact fallbacks.
@@ -53,6 +53,12 @@ ANIM_LIST: List[Anim] = [
     Anim("meditate",          "Meditating",        "Meditating",            "ambient",   0, 12.0, "meditate",  30),
     Anim("sleeping",          "Sleeping",          "VSCodeSleep",           "sleep",     0, 12.0, "sleep",     20),
     Anim("waking_up",         "Waking Up",         "VSCodeWake",            "lifecycle", 1, 12.0, "wake",      30),
+    Anim("lurking",           "Lurking",           "Lurking",               "ambient",   1, 12.0, "look",      30, flippable=True),
+    Anim("racing_car",        "Racing Car",        "RacingCar",             "ambient",   1, 12.0, "waddle",    24, flippable=True),
+    Anim("reading",           "Reading",           "Book",                  "ambient",   1, 12.0, "think",     45),
+    Anim("soccer",            "Soccer",            "Soccer",                "care",      1, 12.0, "dance",     50, flippable=True),
+    Anim("coffee",            "Coffee Break",      "Coffee",                "reaction",  1, 12.0, "idle",      25),
+    Anim("cooking",           "Cooking",           "Cooking",               "ambient",   2, 12.0, "typing",     8),
 ]
 
 ANIM_CATALOG: Dict[str, Anim] = {a.id: a for a in ANIM_LIST}
