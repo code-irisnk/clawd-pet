@@ -8,7 +8,7 @@
   Official Clawd mascot as a terminal Tamagotchi pet, with a cowsay collection.
 </p>
 
-`clawd-pet` has 28 pixel animations extracted from Claude Desktop and the Claude Code VS Code extension, plus the 3-row Unicode poses from Claude Code in the terminal. It needs Python 3.10 or newer and no other packages.
+`clawd-pet` has 34 pixel animations extracted from Claude Desktop, the Claude Code VS Code extension, Claude Code CLI, and `claude.ai`, plus the 3-row Unicode poses from Claude Code in the terminal. It needs Python 3.10 or newer and no other packages.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/code-irisnk/clawd-pet/main/assets/previews/preview-tamagotchi.gif" alt="Clawd Tamagotchi care and compact mode preview" width="320">
