@@ -197,6 +197,9 @@ class BehaviorEngine:
             "game_dizzy":       [ClipSpec("dizzy", loops=1)],
             "game_breakdance":  [ClipSpec("breakdance", loops=1), ClipSpec("confetti", loops=1)],
             "game_spark":       [ClipSpec("sparkler", loops=1), ClipSpec("confetti", loops=1)],
+            "shop_coffee":      [ClipSpec("coffee", loops=1, lock_input=True)],
+            "shop_soccer":      [ClipSpec("soccer", loops=1, lock_input=True)],
+            "shop_book":        [ClipSpec("reading", loops=1, lock_input=True)],
             "quit":             [ClipSpec("wave", loops=1)],
         }
         clips = mapping.get(event)
