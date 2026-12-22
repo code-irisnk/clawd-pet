@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 RGB = Tuple[int, int, int]
 
@@ -31,11 +31,72 @@ CLAWD_EYE_FG_RGB: RGB = (26, 26, 26)     # #1A1A1A dark ink on terracotta for â”
 CLAWD_ACCENT_RGB: RGB = (245, 194, 168)  # warm peach highlight for UI accents
 
 
-def fg(rgb: RGB) -> str:
+def rgb_to_256(rgb: RGB) -> int:
+    """Quantize a 24-bit RGB tuple to the nearest xterm-256 palette index (16..255)."""
+    r, g, b = rgb
+    levels = (0, 95, 135, 175, 215, 255)
+
+    def _nearest_idx(val: int) -> int:
+        best_i = 0
+        best_d = 999
+        for i, lv in enumerate(levels):
+            d = abs(val - lv)
+            if d < best_d:
+                best_d = d
+                best_i = i
+        return best_i
+
+    ri, gi, bi = _nearest_idx(r), _nearest_idx(g), _nearest_idx(b)
+    cube_idx = 16 + 36 * ri + 6 * gi + bi
+    cr, cg, cb = levels[ri], levels[gi], levels[bi]
+    cube_dist = (r - cr) ** 2 + (g - cg) ** 2 + (b - cb) ** 2
+
+    gray_avg = (r + g + b) / 3.0
+    gray_step = max(0, min(23, int(round((gray_avg - 8.0) / 10.0))))
+    gv = 8 + gray_step * 10
+    gray_dist = (r - gv) ** 2 + (g - gv) ** 2 + (b - gv) ** 2
+
+    return (232 + gray_step) if gray_dist < cube_dist else cube_idx
+
+
+def detect_color_mode() -> str:
+    """Detect terminal color capability: 'none', '256', or 'truecolor'."""
+    if os.environ.get("NO_COLOR"):
+        return "none"
+    override = (os.environ.get("CLAWD_PET_COLOR") or "").strip().lower()
+    if override in ("none", "256", "truecolor"):
+        return override
+    term = (os.environ.get("TERM") or "").lower()
+    if term == "dumb":
+        return "none"
+    colorterm = (os.environ.get("COLORTERM") or "").lower()
+    if "truecolor" in colorterm or "24bit" in colorterm:
+        return "truecolor"
+    term_prog = (os.environ.get("TERM_PROGRAM") or "").lower()
+    if os.environ.get("WT_SESSION") or term_prog in ("iterm.app", "wezterm", "vscode", "ghostty", "kitty", "alacritty"):
+        return "truecolor"
+    if any(tok in term for tok in ("direct", "kitty", "ghostty", "alacritty", "wezterm")):
+        return "truecolor"
+    if "256color" in term:
+        return "256"
+    return "truecolor"
+
+
+def fg(rgb: RGB, color_mode: Optional[str] = None) -> str:
+    mode = detect_color_mode() if color_mode is None else color_mode
+    if mode == "none":
+        return ""
+    if mode == "256":
+        return f"\x1b[38;5;{rgb_to_256(rgb)}m"
     return f"\x1b[38;2;{rgb[0]};{rgb[1]};{rgb[2]}m"
 
 
-def bg(rgb: RGB) -> str:
+def bg(rgb: RGB, color_mode: Optional[str] = None) -> str:
+    mode = detect_color_mode() if color_mode is None else color_mode
+    if mode == "none":
+        return ""
+    if mode == "256":
+        return f"\x1b[48;5;{rgb_to_256(rgb)}m"
     return f"\x1b[48;2;{rgb[0]};{rgb[1]};{rgb[2]}m"
 
 

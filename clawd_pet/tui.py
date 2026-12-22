@@ -30,7 +30,7 @@ else:
 from .animations import ANIM_CATALOG
 from .behavior import BehaviorEngine
 from .minigames import HulaHopGame, MiniGame, ShipItGame, WhichWayGame
-from .pet import PetState, _clamp, load_state, save_state
+from .pet import PetState, StateLock, _clamp, get_state_path, load_state, save_state
 from .sprites import (
     CLAWD_ACCENT_RGB,
     CLAWD_BODY_RGB,
@@ -256,6 +256,7 @@ class TamagotchiApp:
         state_path: Optional[Path] = None,
         name: Optional[str] = None,
         mode: Optional[str] = None,
+        bell: Optional[bool] = None,
     ) -> None:
         self.state_path = state_path
         self.state: PetState = load_state(path=state_path, name=name)
@@ -266,6 +267,14 @@ class TamagotchiApp:
         chosen = mode if mode in ("hd", "compact") else saved_mode
         self.mode: str = chosen if chosen in ("hd", "compact") else "hd"
         self.state.settings["mode"] = self.mode
+        if bell is not None:
+            self.state.settings["bell"] = bool(bell)
+        self._last_bell_call_since: Optional[float] = (
+            float(self.state.pending_call["since"])
+            if self.state.pending_call and "since" in self.state.pending_call
+            else None
+        )
+        self._pending_bell: bool = False
 
         # UI scene: main | feed_menu | play_menu | minigame | info | help | reset_confirm | welcome | deprecated
         self.scene: str = "main"
@@ -495,6 +504,12 @@ class TamagotchiApp:
             self._show_toast(f"Display mode: {self.mode.upper()}")
             save_state(self.state, self.state_path)
             return
+        if key == "!":
+            enabled = not bool(self.state.settings.get("bell", False))
+            self.state.settings["bell"] = enabled
+            self._show_toast(f"Alert bell: {'ON' if enabled else 'OFF'}")
+            save_state(self.state, self.state_path)
+            return
         if low == "z":
             ev, msg = self.state.toggle_sitter()
             self.behavior.emit(ev)
@@ -589,7 +604,7 @@ class TamagotchiApp:
                 f" Credits:    {YELLOW}¢{self.state.credits}{RESET}",
                 f" Mistakes:   {self.state.care_mistakes}  Late nights: {self.state.late_nights}",
                 f" Traits:     {ACCENT_COL}{traits_str}{RESET}",
-                f" Anim now:   {MUTED}{self.behavior.current_anim().label}{RESET}",
+                f" Bell:       {WHITE}{'ON' if self.state.settings.get('bell') else 'OFF'}{RESET}  Anim: {MUTED}{self.behavior.current_anim().label}{RESET}",
             ]
         elif self.info_page == 1:
             entries = self.state.journal[-12:]
@@ -637,6 +652,7 @@ class TamagotchiApp:
             f" {WHITE}[Z] Sitter:{RESET} Pauses aging & decay",
             f" {WHITE}[I] Info:{RESET} Stats, Journal, Hall of Fame",
             f" {WHITE}[M] Mode:{RESET} Toggle HD / Compact view",
+            f" {WHITE}[!] Bell:{RESET} Toggle terminal alert bell",
             f" {MUTED}Animations are 100% organic to Clawd.{RESET}",
         ]
         rows = [top, _box_row(lines[0]), mid]
@@ -878,6 +894,9 @@ class TamagotchiApp:
         self._last_draw_meta = draw_meta
 
         buf = ["\x1b[?2026h\x1b[H", clear_seq]
+        if self._pending_bell:
+            buf.append("\a")
+            self._pending_bell = False
         if top_margin:
             buf.append("\x1b[K\r\n" * top_margin)
         buf.append("\r\n".join(f"{pad}{line}\x1b[K" for line in lines))
@@ -930,6 +949,15 @@ class TamagotchiApp:
 
         self.behavior.update(self.state, now=t)
 
+        call = self.state.pending_call
+        call_since = float(call["since"]) if call and "since" in call else None
+        if call_since is not None and call_since != self._last_bell_call_since:
+            self._last_bell_call_since = call_since
+            if self.state.settings.get("bell"):
+                self._pending_bell = True
+        elif call_since is None:
+            self._last_bell_call_since = None
+
         if t - self._last_save_at >= 15.0:
             self._last_save_at = t
             save_state(self.state, self.state_path)
@@ -937,6 +965,9 @@ class TamagotchiApp:
     def run(self) -> None:
         if not sys.stdin.isatty() or not sys.stdout.isatty():
             raise RuntimeError("clawd-pet interactive mode requires a TTY (use --poses or python3 -m clawd_pet.gallery).")
+
+        lock = StateLock(self.state_path or get_state_path())
+        lock.acquire()
 
         fd: Optional[int] = None
         old_settings = None
@@ -984,6 +1015,7 @@ class TamagotchiApp:
                     select.select([fd], [], [], sleep_s)
         finally:
             save_state(self.state, self.state_path)
+            lock.release()
             self._fd = None
             if IS_WINDOWS:
                 _restore_windows_vt_mode(old_vt_mode)

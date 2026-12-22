@@ -7,10 +7,16 @@ import json
 import os
 import random
 import shutil
+import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
 
 DEFAULT_STATE_PATH = Path.home() / ".local/share/clawd-pet/state.json"
 
@@ -1340,12 +1346,83 @@ class PetState:
         return migrated
 
 
+class StateLockedError(RuntimeError):
+    """Raised when another clawd-pet process holds the lock on the save file."""
+
+
+class StateLock:
+    """Cross-platform advisory file lock for a clawd-pet state file."""
+
+    def __init__(self, state_path: Path, timeout: float = 0.0) -> None:
+        self.lock_path = state_path.with_suffix(state_path.suffix + ".lock")
+        self.timeout = max(0.0, timeout)
+        self._fh: Optional[Any] = None
+
+    def acquire(self) -> None:
+        self.lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(self.lock_path, "a+b")
+        deadline = time.monotonic() + self.timeout
+        while True:
+            try:
+                if sys.platform == "win32":
+                    fh.seek(0)
+                    if fh.tell() == 0 and os.fstat(fh.fileno()).st_size == 0:
+                        fh.write(b"0")
+                        fh.flush()
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self._fh = fh
+                return
+            except OSError:
+                if time.monotonic() >= deadline:
+                    fh.close()
+                    raise StateLockedError(
+                        f"Another clawd-pet instance is already using {self.lock_path.with_suffix('')}."
+                    )
+                time.sleep(0.05)
+
+    def release(self) -> None:
+        if self._fh is None:
+            return
+        fh = self._fh
+        self._fh = None
+        try:
+            if sys.platform == "win32":
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        finally:
+            fh.close()
+
+    def __enter__(self) -> "StateLock":
+        self.acquire()
+        return self
+
+    def __exit__(self, _exc_type: object, _exc: object, _tb: object) -> None:
+        self.release()
+
+
 def get_state_path(override: Optional[str] = None) -> Path:
     if override:
         return Path(override).expanduser()
     env = os.environ.get("CLAWD_PET_STATE")
     if env:
         return Path(env).expanduser()
+    if DEFAULT_STATE_PATH.exists():
+        return DEFAULT_STATE_PATH
+    if sys.platform == "win32":
+        local_app = os.environ.get("LOCALAPPDATA")
+        if local_app:
+            return Path(local_app) / "clawd-pet" / "state.json"
+    else:
+        xdg = os.environ.get("XDG_DATA_HOME")
+        if xdg:
+            return Path(xdg).expanduser() / "clawd-pet" / "state.json"
     return DEFAULT_STATE_PATH
 
 
