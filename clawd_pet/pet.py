@@ -43,6 +43,36 @@ COOLDOWNS: Dict[str, float] = {
     "heal": 90.0,
     "scold": 5.0,
     "lights": 1.0,
+    "shop": 2.0,
+}
+
+SHOP_ITEMS: Dict[str, Dict[str, Any]] = {
+    "coffee": {
+        "label": "Coffee",
+        "cost": 10,
+        "summary": "+25 NRG, +4 HAP",
+        "event": "shop_coffee",
+    },
+    "soccer": {
+        "label": "Soccer",
+        "cost": 15,
+        "summary": "+18 HAP, +4 BND, -1k ctx",
+        "event": "shop_soccer",
+    },
+    "book": {
+        "label": "Tech Book",
+        "cost": 20,
+        "summary": "+10 DSC, +6 HAP, +10 XP",
+        "event": "shop_book",
+    },
+}
+
+TRAIT_DESCRIPTIONS: Dict[str, str] = {
+    "staff_engineer": "1.5x work pay, fewer fake calls",
+    "vibe_coder": "1.5x game HAP, more playful",
+    "night_owl": "+2h bedtime, no late-night drain",
+    "rubber_duck": "25% slower happiness decay",
+    "legacy_code": "slower HP regen (1/h)",
 }
 
 WORK_SHIFT_DURATION_S = 45.0
@@ -319,6 +349,19 @@ class PetState:
     @property
     def context_overflow(self) -> bool:
         return self.weight_tokens > self.weight_cap
+
+    @property
+    def xp_level(self) -> int:
+        return 1 + max(0, self.xp) // 50
+
+    @property
+    def xp_to_next_level(self) -> int:
+        return 50 - (max(0, self.xp) % 50)
+
+    def trait_summary(self) -> str:
+        if not self.traits:
+            return "none yet (unlocks at Adult)"
+        return "; ".join(TRAIT_DESCRIPTIONS.get(t, t) for t in self.traits)
 
     @property
     def happiness_avg(self) -> float:
@@ -767,7 +810,7 @@ class PetState:
 
     def _finish_work_shift(self, ts: float, rng: random.Random) -> None:
         self.work_until = None
-        pay = rng.randint(10, 25)
+        pay = rng.randint(10, 25) + min(10, max(0, self.xp_level - 1))
         if "staff_engineer" in self.traits:
             pay = int(round(pay * 1.5))
         bonus = False
@@ -1105,6 +1148,54 @@ class PetState:
         self.thought = random.choice(WORK_START_THOUGHTS)
         return "work_start", self.thought
 
+    def buy_item(self, item_key: str) -> Tuple[Optional[str], str]:
+        now = time.time()
+        if item_key not in SHOP_ITEMS:
+            return None, f"Unknown shop item: {item_key}"
+        if self.asleep:
+            return None, "Zzz… Clawd is asleep."
+        if self.is_working:
+            return None, "Busy finishing a work shift!"
+        rem = self.cooldown_remaining("shop", now)
+        if rem > 0:
+            return None, f"Shop cooling down… ({rem:.1f}s)"
+
+        item = SHOP_ITEMS[item_key]
+        cost = int(item["cost"])
+        if self.credits < cost:
+            self.thought = f"need ¢{cost} for {item['label']} — try [W]ork!"
+            return "meal_refused", self.thought
+
+        self.refusal_streak = 0
+        self._handle_spoiled_fake_call()
+        self.credits -= cost
+        self._set_cooldown("shop", None, now)
+
+        if item_key == "coffee":
+            self.energy = _clamp(self.energy + 25)
+            self.happiness = _clamp(self.happiness + 4)
+            self.xp += 3
+            self.thought = "fresh espresso! (+25 NRG, -¢10)"
+            self.log("Bought Coffee (-¢10, +25 NRG)", now)
+        elif item_key == "soccer":
+            self.happiness = _clamp(self.happiness + 18)
+            self.bond = _clamp(self.bond + 4)
+            self.weight_tokens = max(2_000, self.weight_tokens - 1_000)
+            self.xp += 5
+            self._clear_call_if("happiness")
+            self.thought = "goal!! (+18 HAP, +4 BND, -1k ctx)"
+            self.log("Bought Soccer Ball (-¢15, +18 HAP)", now)
+        else:
+            # book
+            self.discipline = _clamp(self.discipline + 10)
+            self.happiness = _clamp(self.happiness + 6)
+            self.xp += 10
+            self._clear_call_if("happiness")
+            self.thought = "good read! (+10 DSC, +10 XP)"
+            self.log("Bought Tech Book (-¢20, +10 DSC, +10 XP)", now)
+
+        return str(item["event"]), self.thought
+
     def exercise(self) -> Tuple[Optional[str], str]:
         if self.asleep:
             return None, "Zzz… Clawd is asleep."
@@ -1232,6 +1323,7 @@ class PetState:
             "messes": self.messes,
             "credits": self.credits,
             "xp": self.xp,
+            "xp_level": self.xp_level,
             "weight_tokens": self.weight_tokens,
             "weight_cap": self.weight_cap,
             "context_overflow": self.context_overflow,

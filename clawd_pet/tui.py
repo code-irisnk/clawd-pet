@@ -488,6 +488,19 @@ class TamagotchiApp:
                 save_state(self.state, self.state_path)
             return
 
+        if self.scene == "shop_menu":
+            if key == "escape":
+                self._set_scene("main")
+            elif key in ("1", "2", "3"):
+                item_key = {"1": "coffee", "2": "soccer", "3": "book"}[key]
+                ev, msg = self.state.buy_item(item_key)
+                if ev:
+                    self.behavior.emit(ev)
+                self._show_toast(msg)
+                self._set_scene("main")
+                save_state(self.state, self.state_path)
+            return
+
         # ── Main screen ──────────────────────────────────────────────────
         low = key.lower()
 
@@ -549,6 +562,9 @@ class TamagotchiApp:
         elif low == "p":
             self._set_scene("play_menu")
             return
+        elif low == "s":
+            self._set_scene("shop_menu")
+            return
         elif low == "w":
             ev, msg = self.state.start_work()
             if ev:
@@ -600,14 +616,15 @@ class TamagotchiApp:
             body = [
                 f" Name:       {WHITE}{self.state.name}{RESET} (Gen {self.state.generation})",
                 f" Stage:      {WHITE}{self.state.stage.title()}{RESET} \"{self.state.title}\"",
-                f" Age:        {WHITE}{_format_age(self.state.age_seconds)}{RESET}  XP: {self.state.xp}",
+                f" Age:        {WHITE}{_format_age(self.state.age_seconds)}{RESET}  Lv.{self.state.xp_level} ({self.state.xp} XP)",
                 f" Mood:       {WHITE}{self.state.mood}{RESET}",
                 f" Bond:       {WHITE}{int(round(self.state.bond))}/100{RESET}",
                 f" Discipline: {WHITE}{int(round(self.state.discipline))}/100{RESET}",
                 f" Context:    {WHITE}{self.state.weight_tokens // 1000}k / {self.state.weight_cap // 1000}k{RESET}{overflow}",
-                f" Credits:    {YELLOW}¢{self.state.credits}{RESET}",
+                f" Credits:    {YELLOW}¢{self.state.credits}{RESET}  (Work +{min(10, max(0, self.state.xp_level - 1))}¢)",
                 f" Mistakes:   {self.state.care_mistakes}  Late nights: {self.state.late_nights}",
                 f" Traits:     {ACCENT_COL}{traits_str}{RESET}",
+                f" Effect:     {MUTED}{self.state.trait_summary()}{RESET}",
                 f" Bell:       {WHITE}{'ON' if self.state.settings.get('bell') else 'OFF'}{RESET}  Anim: {MUTED}{self.behavior.current_anim().label}{RESET}",
             ]
         elif self.info_page == 1:
@@ -647,6 +664,7 @@ class TamagotchiApp:
             f" {WHITE}[F] Feed:{RESET} Meal (free) or Snack (¢5)",
             f" {WHITE}[P] Play:{RESET} 3 mini-games + Exercise",
             f" {WHITE}[W] Work:{RESET} 45s shift earns Credits (¢)",
+            f" {WHITE}[S] Shop:{RESET} Spend ¢ on Coffee, Soccer, Book",
             f" {WHITE}[C] Clean:{RESET} Scrub ~ bugs off the floor",
             f" {WHITE}[L] Lights:{RESET} Turn off at bedtime / naps",
             f" {WHITE}[H] Heal:{RESET} Cure sickness (90s cooldown)",
@@ -823,6 +841,12 @@ class TamagotchiApp:
                 _box_row(f" {WHITE}[1] Which Way?  [2] Ship It!{RESET}", border_col),
                 _box_row(f" {WHITE}[3] Hula Hop    [4] Exercise{RESET}  {MUTED}[Esc]{RESET}", border_col),
             ]
+        elif self.scene == "shop_menu":
+            bottom_rows = [
+                _box_row(f" {BOLD}{WHITE}Shop (Balance: {YELLOW}¢{self.state.credits}{WHITE}):{RESET}", border_col),
+                _box_row(f" {WHITE}[1] Coffee{RESET} ¢10  {WHITE}[2] Soccer{RESET} ¢15", border_col),
+                _box_row(f" {WHITE}[3] Tech Book{RESET} ¢20           {MUTED}[Esc]{RESET}", border_col),
+            ]
         elif self.scene == "reset_confirm":
             bottom_rows = [
                 _box_row(f" {RED}{BOLD}Type RESET to wipe Clawd forever:{RESET}", border_col),
@@ -851,7 +875,7 @@ class TamagotchiApp:
             bottom_rows = [
                 _box_row(f" {MUTED}[F]eed [P]lay [W]ork [C]lean [L]ights{RESET}", border_col),
                 _box_row(f" {MUTED}[H]eal [D]iscipline [B]Pet [I]nfo [?]Help{RESET}", border_col),
-                _box_row(f" {MUTED}[Z]Sitter [M]ode [X]Reset [Q]uit{RESET}", border_col),
+                _box_row(f" {MUTED}[Z]Sitter [S]hop [M]ode [X]Reset [Q]uit{RESET}", border_col),
             ]
 
         return [
