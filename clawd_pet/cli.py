@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 from typing import Optional
 
-from .pet import StateLockedError, get_state_path
+from .pet import PetState, StateLockedError, get_state_path, load_state
 from .sprites import CLAWD_BODY_RGB, RESET, Pose, detect_color_mode, fg, render_pose
-from .tui import TamagotchiApp
+from .tui import CALL_BADGE, TamagotchiApp
 
 
 def print_poses(color: bool = True) -> None:
@@ -37,6 +38,37 @@ def print_poses(color: bool = True) -> None:
             labels.append(f"{fg(CLAWD_BODY_RGB)}{label}{RESET}" if color else label)
         print("    ".join(labels))
         print()
+
+
+def format_status_line(state: PetState, color: bool = False) -> str:
+    """Format a compact one-line status string for prompts and status bars."""
+    badges = []
+    if state.deprecated:
+        badges.append("DEPRECATED")
+    elif state.is_critical:
+        badges.append("CRITICAL")
+    elif state.sitter_active:
+        badges.append("SITTER")
+    elif state.is_working:
+        badges.append("WORK")
+    if state.pending_call is not None:
+        kind = str(state.pending_call.get("kind", ""))
+        badges.append(f"!{CALL_BADGE.get(kind, 'CALL')}")
+
+    badge_str = f" [{' '.join(badges)}]" if badges else ""
+    vitals = (
+        f"FUL:{int(round(state.hunger))} "
+        f"HAP:{int(round(state.happiness))} "
+        f"NRG:{int(round(state.energy))} "
+        f"HYG:{int(round(state.hygiene))} "
+        f"HP:{int(round(state.health))} "
+        f"¢{state.credits}"
+    )
+    header = f"{state.name} ({state.mood} · {state.stage.title()})"
+    if color:
+        body = fg(CLAWD_BODY_RGB)
+        return f"{body}{header}{RESET} {vitals}{badge_str}"
+    return f"{header} {vitals}{badge_str}"
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -68,9 +100,19 @@ def main(argv: Optional[list[str]] = None) -> int:
         help="Print the official compact Clawd poses and exit.",
     )
     parser.add_argument(
+        "--status",
+        action="store_true",
+        help="Print a read-only one-line pet status summary and exit.",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Print pet status as JSON (implies --status) and exit.",
+    )
+    parser.add_argument(
         "--no-color",
         action="store_true",
-        help="Disable ANSI colors in --poses.",
+        help="Disable ANSI colors in --poses and --status.",
     )
     parser.add_argument(
         "--bell",
@@ -87,6 +129,16 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     state_path = Path(args.state).expanduser() if args.state else get_state_path()
+
+    if args.status or args.json:
+        state = load_state(path=state_path, name=args.name, readonly=True)
+        if args.json:
+            print(json.dumps(state.status_dict()))
+        else:
+            use_color = (not args.no_color) and (detect_color_mode() != "none")
+            print(format_status_line(state, color=use_color))
+        return 0
+
     app = TamagotchiApp(state_path=state_path, name=args.name, mode=args.mode, bell=args.bell)
     try:
         app.run()

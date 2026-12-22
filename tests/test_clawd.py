@@ -503,5 +503,42 @@ class TestPlatformResilience(unittest.TestCase):
             self.assertTrue(app._pending_bell)
 
 
+class TestCLIStatus(unittest.TestCase):
+    def test_status_and_json_flags_are_readonly(self) -> None:
+        import io
+        from contextlib import redirect_stdout
+        from clawd_pet.cli import main as cli_main
+
+        with tempfile.TemporaryDirectory() as td:
+            state_path = Path(td) / "state.json"
+            pet = PetState(name="StatusClawd", hunger=15.0, credits=42)
+            pet.pending_call = {"kind": "hunger", "fake": False, "since": time.time(), "mistake_counted": False}
+            save_state(pet, state_path)
+            before_bytes = state_path.read_bytes()
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli_main(["--state", str(state_path), "--status", "--no-color"])
+            self.assertEqual(rc, 0)
+            out = buf.getvalue().strip()
+            self.assertIn("StatusClawd", out)
+            self.assertIn("FUL:15", out)
+            self.assertIn("!FUL", out)
+            self.assertNotIn("\x1b[", out)
+
+            buf_json = io.StringIO()
+            with redirect_stdout(buf_json):
+                rc = cli_main(["--state", str(state_path), "--json"])
+            self.assertEqual(rc, 0)
+            data = json.loads(buf_json.getvalue())
+            self.assertEqual(data["name"], "StatusClawd")
+            self.assertEqual(data["credits"], 42)
+            self.assertEqual(data["pending_call"], "hunger")
+            self.assertEqual(data["stats"]["hunger"], 15)
+
+            # Confirm state.json was never modified by --status / --json
+            self.assertEqual(state_path.read_bytes(), before_bytes)
+
+
 if __name__ == "__main__":
     unittest.main()
