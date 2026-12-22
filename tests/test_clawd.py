@@ -222,7 +222,7 @@ class TestTUIAndMiniGames(unittest.TestCase):
             for mode in ("hd", "compact"):
                 for name in (None, "VeryLongClawdName"):
                     app = TamagotchiApp(state_path=Path(td) / f"{mode}-{name or 'default'}.json", name=name, mode=mode)
-                    for scene in ("main", "feed_menu", "play_menu", "info", "help", "reset_confirm", "deprecated"):
+                    for scene in ("main", "feed_menu", "play_menu", "shop_menu", "info", "help", "reset_confirm", "deprecated"):
                         app.scene = scene
                         if scene == "info":
                             for pg in (0, 1, 2):
@@ -582,6 +582,42 @@ class TestCLIHookEvents(unittest.TestCase):
             with StateLock(state_path):
                 rc_locked = cli_main(["--state", str(state_path), "--event", "session-done"])
             self.assertEqual(rc_locked, 1)
+
+
+class TestShopXPAndTraits(unittest.TestCase):
+    def test_shop_purchases_xp_levels_and_trait_summary(self) -> None:
+        pet = PetState(credits=50, energy=50.0, happiness=50.0, discipline=20.0, weight_tokens=6_000, xp=0)
+        self.assertEqual(pet.xp_level, 1)
+        self.assertIn("Adult", pet.trait_summary())
+
+        ev1, _ = pet.buy_item("coffee")
+        self.assertEqual(ev1, "shop_coffee")
+        self.assertEqual(pet.credits, 40)
+        self.assertEqual(pet.energy, 75.0)
+        pet.cooldowns.clear()
+
+        ev2, _ = pet.buy_item("soccer")
+        self.assertEqual(ev2, "shop_soccer")
+        self.assertEqual(pet.credits, 25)
+        self.assertEqual(pet.weight_tokens, 5_000)
+        pet.cooldowns.clear()
+
+        ev3, _ = pet.buy_item("book")
+        self.assertEqual(ev3, "shop_book")
+        self.assertEqual(pet.credits, 5)
+        self.assertEqual(pet.discipline, 30.0)
+        pet.cooldowns.clear()
+
+        # Insufficient credits rejected cleanly
+        ev4, msg4 = pet.buy_item("book")
+        self.assertEqual(ev4, "meal_refused")
+        self.assertIn("¢20", msg4)
+
+        # XP levels scale work pay and traits expose readable descriptions
+        pet.xp = 150
+        self.assertEqual(pet.xp_level, 4)
+        pet.traits = ["staff_engineer"]
+        self.assertIn("1.5x work pay", pet.trait_summary())
 
 
 if __name__ == "__main__":
