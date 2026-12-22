@@ -708,7 +708,8 @@ class PetState:
             return None
 
         if self.sitter_active:
-            self.age_paused_s += gap
+            if self.sitter_since is None:
+                self.sitter_since = self.last_tick
             self.last_tick = t
             return None
 
@@ -831,6 +832,20 @@ class PetState:
             self.pending_call = None
             self.log("Spoiled during a fake call (-5 discipline)")
 
+    def _try_critical_recovery(self) -> bool:
+        if self.is_critical and self.doses_given >= 3 and self.hunger > 20:
+            self.critical_since = None
+            self.sick = False
+            self.sick_since = None
+            self.doses_given = 0
+            self.health = 35.0
+            self.care_mistakes += 2
+            self._clear_call_if("sick")
+            self.thought = random.choice(RECOVER_THOUGHTS)
+            self.log("Recovered from a crash (Critical Care)")
+            return True
+        return False
+
     def feed_meal(self) -> Tuple[Optional[str], str]:
         now = time.time()
         if self.asleep:
@@ -861,8 +876,10 @@ class PetState:
         self._set_cooldown("feed", None, now)
         if self.next_mess_at is None:
             self.next_mess_at = now + random.uniform(2 * 3600, 3 * 3600)
-        self.thought = f"{random.choice(MEAL_THOUGHTS)} (+30 FUL)"
         self.log("Ate a hearty meal (+1k ctx)")
+        if self._try_critical_recovery():
+            return "wake", self.thought
+        self.thought = f"{random.choice(MEAL_THOUGHTS)} (+30 FUL)"
         return "meal", self.thought
 
     def feed_snack(self) -> Tuple[Optional[str], str]:
@@ -898,8 +915,10 @@ class PetState:
         self.xp += 3
         self._clear_call_if("hunger", "happiness")
         self._set_cooldown("feed", None, now)
-        self.thought = f"{random.choice(SNACK_THOUGHTS)} (-¢5)"
         self.log("Ate a snack (-¢5, +2k ctx)")
+        if self._try_critical_recovery():
+            return "wake", self.thought
+        self.thought = f"{random.choice(SNACK_THOUGHTS)} (-¢5)"
         return "snack", self.thought
 
     def pet_clawd(self) -> Tuple[Optional[str], str]:
@@ -1005,16 +1024,7 @@ class PetState:
         if self.is_critical:
             self._set_cooldown("heal", None, now)
             self.doses_given += 1
-            if self.doses_given >= 3 and self.hunger > 20:
-                self.critical_since = None
-                self.sick = False
-                self.sick_since = None
-                self.doses_given = 0
-                self.health = 35.0
-                self.care_mistakes += 2
-                self._clear_call_if("sick")
-                self.thought = random.choice(RECOVER_THOUGHTS)
-                self.log("Recovered from a crash (Critical Care)")
+            if self._try_critical_recovery():
                 return "wake", self.thought
             need = max(0, 3 - self.doses_given)
             msg = f"Dose {self.doses_given}/3 given! ({need} left; keep FUL>20)"
