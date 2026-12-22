@@ -52,6 +52,7 @@ class Anim:
     flippable: bool = False  # render-time horizontal mirror allowed (JSON untouched)
     compact_prop: str = ""   # optional enclosure prop in compact mode (e.g. '⌨')
     event: str = ""          # optional seasonal event gate (e.g. 'christmas')
+    loop_start: int = 0      # first HD frame to repeat after the initial pass
 
 
 ANIM_LIST: List[Anim] = [
@@ -81,7 +82,7 @@ ANIM_LIST: List[Anim] = [
     Anim("facepalm",          "Facepalm",          "Facepalm",              "reaction",  1, 12.0, "facepalm",  17),
     Anim("dizzy",             "Dizzy",             "Dizzy",                 "reaction",  0, 12.0, "sick",      16),
     Anim("meditate",          "Meditating",        "Meditating",            "ambient",   0, 12.0, "meditate",  30),
-    Anim("sleeping",          "Sleeping",          "VSCodeSleep",           "sleep",     0, 12.0, "sleep",     20),
+    Anim("sleeping",          "Sleeping",          "VSCodeSleep",           "sleep",     0, 12.0, "sleep",     20, loop_start=10),
     Anim("waking_up",         "Waking Up",         "VSCodeWake",            "lifecycle", 1, 12.0, "wake",      30),
     Anim("lurking",           "Lurking",           "Lurking",               "ambient",   1, 12.0, "look",      30, flippable=True),
     Anim("racing_car",        "Racing Car",        "RacingCar",             "ambient",   1, 12.0, "waddle",    24, flippable=True),

@@ -238,6 +238,29 @@ class TestTUIAndMiniGames(unittest.TestCase):
             for line in small:
                 self.assertLessEqual(len(line), 30)
 
+            # Large credits + old age + active work badge must never overflow BOX_WIDTH
+            app.scene = "main"
+            app.state.born_at = time.time() - (14 * 86400 + 23 * 3600)
+            app.state.generation = 12
+            app.state.credits = 999999
+            app.state.work_until = time.time() + 45
+            for idx, line in enumerate(app.render_lines()):
+                self.assertEqual(len(strip_ansi(line)), BOX_WIDTH, f"big-credits L{idx}: {strip_ansi(line)!r}")
+
+    def test_sleep_intro_plays_only_once(self) -> None:
+        beh = BehaviorEngine()
+        pet = PetState(asleep=True)
+        beh.update(pet, now=0.0)
+        px, _, clip = beh.current_hd_frame(now=0.0)
+        self.assertEqual(clip.anim_id, "sleeping")
+        assert px is not None
+        fps = ANIM_CATALOG["sleeping"].fps
+        expected = list(range(len(px.frames))) + list(range(10, len(px.frames))) * 2
+        for tick, frame in enumerate(expected):
+            now = (tick + 0.5) / fps
+            beh.update(pet, now=now)
+            self.assertEqual(beh.current_hd_frame(now=now)[1], frame, tick)
+
     def test_three_minigames_complete_cleanly(self) -> None:
         pet = PetState()
         beh = BehaviorEngine(rng=random.Random(42))
