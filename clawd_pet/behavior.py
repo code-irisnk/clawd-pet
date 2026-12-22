@@ -85,9 +85,9 @@ TRAIT_BONUSES: Dict[str, Dict[str, int]] = {
 # Seasonal event -> mood -> weighted ambient clips added while event is active
 EVENT_AMBIENT: Dict[str, Dict[str, List[Tuple[str, int]]]] = {
     "christmas": {
-        "Ecstatic": [("ice_skating", 4), ("snowman", 3), ("gift", 3)],
-        "Content": [("snowman", 4), ("ice_skating", 3), ("gift", 3)],
-        "Bored": [("snowman", 2), ("ice_skating", 1), ("gift", 2)],
+        "Ecstatic": [("ice_skating", 4), ("snowboarding", 4), ("snowman", 3), ("gift", 3)],
+        "Content": [("snowman", 4), ("ice_skating", 3), ("snowboarding", 3), ("gift", 3)],
+        "Bored": [("snowman", 2), ("ice_skating", 1), ("snowboarding", 2), ("gift", 2)],
     },
 }
 
