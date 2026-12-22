@@ -660,5 +660,81 @@ class TestChristmasEvent(unittest.TestCase):
                 self.assertEqual(len(strip_ansi(line)), BOX_WIDTH, f"xmas L{idx}: {strip_ansi(line)!r}")
 
 
+class TestPixelEditor(unittest.TestCase):
+    def test_encode_decode_roundtrip_and_http_api(self) -> None:
+        import threading
+        import urllib.request
+        from clawd_pet.editor import decode_entry, encode_animation, make_server
+        from clawd_pet.pixel_renderer import RIPPED_JSON
+
+        raw = json.loads(RIPPED_JSON.read_text(encoding="utf-8"))
+        for key in ("Swaying", "RacingCar"):
+            entry = raw[key]
+            frames = decode_entry(entry)
+            reencoded = encode_animation(
+                w=entry["w"],
+                h=entry["h"],
+                fps=entry["fps"],
+                palette=entry["palette"],
+                frames=frames,
+                source=entry["source"],
+                category=entry["category"],
+            )
+            self.assertEqual(decode_entry(reencoded), frames)
+
+        with self.assertRaises(ValueError):
+            encode_animation(2, 2, 12.0, ["not-hex"], [[0, 0, 0, 0]])
+        with self.assertRaises(ValueError):
+            encode_animation(2, 2, 12.0, ["#000000"], [[0, 0]])
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp_json = Path(td) / "ripped_animations.json"
+            shutil.copy2(RIPPED_JSON, tmp_json)
+            server = make_server(json_path=tmp_json, port=0)
+            port = server.server_address[1]
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                base = f"http://127.0.0.1:{port}"
+                with urllib.request.urlopen(f"{base}/") as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertIn("Clawd Pixel Editor", r.read().decode("utf-8"))
+
+                with urllib.request.urlopen(f"{base}/api/animations") as r:
+                    items = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(len(items), 37)
+
+                with urllib.request.urlopen(f"{base}/api/animation/Swaying") as r:
+                    anim = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(anim["key"], "Swaying")
+                anim["frames"][0][0] = 0
+                anim["frames"] = anim["frames"][:3]
+
+                req = urllib.request.Request(
+                    f"{base}/api/animation/Swaying",
+                    data=json.dumps({
+                        "w": anim["w"],
+                        "h": anim["h"],
+                        "fps": anim["fps"],
+                        "palette": anim["palette"],
+                        "frames": anim["frames"],
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req) as r:
+                    resp = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(resp["ok"])
+                    self.assertEqual(resp["frame_count"], 3)
+
+                saved = json.loads(tmp_json.read_text(encoding="utf-8"))
+                saved_frames = decode_entry(saved["Swaying"])
+                self.assertEqual(len(saved_frames), 3)
+                self.assertEqual(saved_frames[0][0], 0)
+            finally:
+                server.shutdown()
+                server.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()
