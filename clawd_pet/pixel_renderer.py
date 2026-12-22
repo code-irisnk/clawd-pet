@@ -57,6 +57,7 @@ class PixelAnimation:
         target_h_rows: Optional[int] = None,
         flip: bool = False,
         x_offset: int = 0,
+        color_mode: Optional[str] = None,
     ) -> List[str]:
         """Render a single frame as Unicode half-block (▀/▄/█) truecolor lines.
 
@@ -91,13 +92,18 @@ class PixelAnimation:
                 if top_idx == 255 and bot_idx == 255:
                     parts.append(" ")
                 elif top_idx == 255:
-                    parts.append(f"{fg(pal[bot_idx])}▄{RESET}")
+                    c = fg(pal[bot_idx], color_mode=color_mode)
+                    parts.append(f"{c}▄{RESET if c else ''}")
                 elif bot_idx == 255:
-                    parts.append(f"{fg(pal[top_idx])}▀{RESET}")
+                    c = fg(pal[top_idx], color_mode=color_mode)
+                    parts.append(f"{c}▀{RESET if c else ''}")
                 elif top_idx == bot_idx:
-                    parts.append(f"{fg(pal[top_idx])}█{RESET}")
+                    c = fg(pal[top_idx], color_mode=color_mode)
+                    parts.append(f"{c}█{RESET if c else ''}")
                 else:
-                    parts.append(f"{fg(pal[top_idx])}{bg(pal[bot_idx])}▀{RESET}")
+                    cf = fg(pal[top_idx], color_mode=color_mode)
+                    cb = bg(pal[bot_idx], color_mode=color_mode)
+                    parts.append(f"{cf}{cb}▀{RESET if (cf or cb) else ''}")
             if right_pad:
                 parts.append(" " * right_pad)
             rows.append("".join(parts))

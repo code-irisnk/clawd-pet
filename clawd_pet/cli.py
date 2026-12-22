@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 from typing import Optional
 
-from .pet import get_state_path
-from .sprites import CLAWD_BODY_RGB, RESET, Pose, fg, render_pose
+from .pet import StateLockedError, get_state_path
+from .sprites import CLAWD_BODY_RGB, RESET, Pose, detect_color_mode, fg, render_pose
 from .tui import TamagotchiApp
 
 
@@ -71,16 +72,27 @@ def main(argv: Optional[list[str]] = None) -> int:
         action="store_true",
         help="Disable ANSI colors in --poses.",
     )
+    parser.add_argument(
+        "--bell",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Enable or disable terminal alert bell on attention calls.",
+    )
 
     args = parser.parse_args(argv)
 
     if args.poses:
-        print_poses(color=not args.no_color)
+        use_color = (not args.no_color) and (detect_color_mode() != "none")
+        print_poses(color=use_color)
         return 0
 
     state_path = Path(args.state).expanduser() if args.state else get_state_path()
-    app = TamagotchiApp(state_path=state_path, name=args.name, mode=args.mode)
-    app.run()
+    app = TamagotchiApp(state_path=state_path, name=args.name, mode=args.mode, bell=args.bell)
+    try:
+        app.run()
+    except StateLockedError as exc:
+        print(f"clawd-pet: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 
