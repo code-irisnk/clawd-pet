@@ -46,6 +46,8 @@ COOLDOWNS: Dict[str, float] = {
 }
 
 WORK_SHIFT_DURATION_S = 45.0
+HOOK_EVENT_COOLDOWN_S = 60.0
+HOOK_EVENTS = ("commit", "tests-pass", "tests-fail", "session-done")
 
 IDLE_THOUGHTS = [
     "I wonder if you prefer tabs to spaces",
@@ -287,6 +289,7 @@ class PetState:
     refusal_streak: int = 0
 
     thought: str = "hello, terminal!"
+    pending_reaction: Optional[str] = None
     journal: List[Dict[str, Any]] = field(default_factory=list)
     hall_of_fame: List[Dict[str, Any]] = field(default_factory=list)
     settings: Dict[str, Any] = field(default_factory=lambda: {"mode": "hd", "bell": False})
@@ -1160,6 +1163,56 @@ class PetState:
         else:
             self.thought = random.choice(IDLE_THOUGHTS)
 
+    def apply_hook_event(self, kind: str, now: Optional[float] = None) -> Tuple[bool, str]:
+        """Apply a rate-limited external coding hook event (commit, tests-pass, tests-fail, session-done)."""
+        t = time.time() if now is None else now
+        if kind not in HOOK_EVENTS:
+            raise ValueError(f"Unknown event kind: {kind!r}")
+        if self.deprecated:
+            return False, f"{self.name} is deprecated; start a new generation first."
+        if self.sitter_active:
+            return False, f"{self.name} is paused in Sitter mode."
+
+        cd_key = f"event:{kind}"
+        rem = self.cooldown_remaining(cd_key, t)
+        if rem > 0:
+            return False, f"Event '{kind}' rate-limited ({int(rem) + 1}s remaining)."
+
+        self._set_cooldown(cd_key, HOOK_EVENT_COOLDOWN_S, t)
+        if kind == "commit":
+            self.credits += 5
+            self.happiness = _clamp(self.happiness + 4)
+            self.xp += 4
+            self.pending_reaction = "work_done"
+            self.thought = "nice commit! (+¢5)"
+            self.log("Git commit landed (+¢5)", t)
+            return True, f"{self.name}: commit recorded (+¢5, +4 XP)."
+        if kind == "tests-pass":
+            self.credits += 6
+            self.happiness = _clamp(self.happiness + 6)
+            self.xp += 5
+            self.pending_reaction = "work_eureka"
+            self.thought = "all tests green! (+¢6)"
+            self.log("Tests passed (+¢6)", t)
+            return True, f"{self.name}: tests-pass recorded (+¢6, +5 XP)."
+        if kind == "tests-fail":
+            self.happiness = max(15.0, self.happiness - 2.0) if self.happiness > 15.0 else self.happiness
+            self.xp += 2
+            self.pending_reaction = "ignored"
+            self.thought = "red tests -- we'll squash that bug!"
+            self.log("Tests failed (cheering you on)", t)
+            return True, f"{self.name}: tests-fail recorded (+2 XP)."
+
+        # session-done
+        self.credits += 8
+        self.happiness = _clamp(self.happiness + 5)
+        self.bond = _clamp(self.bond + 2)
+        self.xp += 6
+        self.pending_reaction = "game_win"
+        self.thought = "great coding session! (+¢8)"
+        self.log("Coding session wrapped (+¢8)", t)
+        return True, f"{self.name}: session-done recorded (+¢8, +6 XP, +2 bond)."
+
     def status_dict(self) -> Dict[str, Any]:
         """Return a concise, JSON-serializable snapshot for --status / --json."""
         return {
@@ -1249,6 +1302,7 @@ class PetState:
             "pet_timestamps": self.pet_timestamps,
             "refusal_streak": self.refusal_streak,
             "thought": self.thought,
+            "pending_reaction": self.pending_reaction,
             "journal": self.journal,
             "hall_of_fame": self.hall_of_fame,
             "settings": self.settings,
@@ -1268,7 +1322,7 @@ class PetState:
                 "critical_since", "critical_window_s", "deprecated", "care_mistakes", "late_nights",
                 "happiness_samples", "happiness_sum", "pending_call", "last_fake_roll", "last_sick_roll",
                 "sitter", "work_until", "cooldowns", "pet_timestamps", "refusal_streak",
-                "thought", "journal", "hall_of_fame", "settings",
+                "thought", "pending_reaction", "journal", "hall_of_fame", "settings",
             }
             extra = {k: v for k, v in raw.items() if k not in known}
             return cls(
@@ -1318,6 +1372,7 @@ class PetState:
                 pet_timestamps=list(raw.get("pet_timestamps", [])),
                 refusal_streak=int(raw.get("refusal_streak", 0)),
                 thought=str(raw.get("thought", "hello, terminal!")),
+                pending_reaction=raw.get("pending_reaction"),
                 journal=list(raw.get("journal", [])),
                 hall_of_fame=list(raw.get("hall_of_fame", [])),
                 settings=dict(raw.get("settings", {"mode": "hd", "bell": False})),
