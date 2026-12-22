@@ -13,7 +13,7 @@ import time
 import unittest
 from pathlib import Path
 
-from clawd_pet.animations import ANIM_CATALOG, ANIM_LIST
+from clawd_pet.animations import ANIM_CATALOG, ANIM_LIST, active_seasonal_event
 from clawd_pet.behavior import BehaviorEngine
 from clawd_pet.cowsay_gen import LEGACY_ALIASES, generate_all
 from clawd_pet.minigames import HulaHopGame, ShipItGame, WhichWayGame
@@ -31,10 +31,10 @@ def strip_ansi(s: str) -> str:
 
 
 class TestAnimationCatalog(unittest.TestCase):
-    def test_all_34_ripped_animations_are_mapped_one_to_one(self) -> None:
+    def test_all_37_ripped_animations_are_mapped_one_to_one(self) -> None:
         raw = load_ripped_animations()
-        self.assertEqual(len(raw), 34)
-        self.assertEqual(len(ANIM_LIST), 34)
+        self.assertEqual(len(raw), 37)
+        self.assertEqual(len(ANIM_LIST), 37)
         catalog_sources = {a.source for a in ANIM_LIST}
         self.assertEqual(catalog_sources, set(raw.keys()))
 
@@ -280,8 +280,8 @@ class TestCowsay(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             gen_dir = Path(td)
             written = generate_all(gen_dir)
-            # 9 compact + 34 HD canonical cowfiles
-            self.assertEqual(len(written), 43)
+            # 9 compact + 37 HD canonical cowfiles
+            self.assertEqual(len(written), 46)
             self.assertTrue((gen_dir / "ALIASES.md").exists())
             # Verify checked-in cows/ matches generated output without mutating the repo
             for filename, gen_path in written.items():
@@ -309,7 +309,7 @@ class TestCowsay(unittest.TestCase):
             "clawd-sway", "clawd-eureka", "clawd-late-night-coding", "clawd-sleeping",
             "clawd-waking-up", "clawd-confetti", "clawd-breakdance",
             "clawd-lurking", "clawd-racing-car", "clawd-reading", "clawd-soccer",
-            "clawd-coffee", "clawd-cooking",
+            "clawd-coffee", "clawd-cooking", "clawd-snowman", "clawd-ice-skating", "clawd-gift",
             *[a[:-4] for a in LEGACY_ALIASES],
         ]
         for stem in sample:
@@ -618,6 +618,46 @@ class TestShopXPAndTraits(unittest.TestCase):
         self.assertEqual(pet.xp_level, 4)
         pet.traits = ["staff_engineer"]
         self.assertIn("1.5x work pay", pet.trait_summary())
+
+
+class TestChristmasEvent(unittest.TestCase):
+    def test_christmas_date_window_and_overrides(self) -> None:
+        import datetime
+
+        self.assertEqual(active_seasonal_event(today=datetime.date(2026, 12, 15), override="auto"), "christmas")
+        self.assertEqual(active_seasonal_event(today=datetime.date(2026, 12, 25), override="auto"), "christmas")
+        self.assertEqual(active_seasonal_event(today=datetime.date(2027, 1, 5), override="auto"), "christmas")
+        self.assertIsNone(active_seasonal_event(today=datetime.date(2026, 12, 14), override="auto"))
+        self.assertIsNone(active_seasonal_event(today=datetime.date(2027, 1, 6), override="auto"))
+        self.assertIsNone(active_seasonal_event(today=datetime.date(2026, 7, 1), override="auto"))
+
+        # Explicit overrides win over date
+        self.assertEqual(active_seasonal_event(today=datetime.date(2026, 7, 1), override="christmas"), "christmas")
+        self.assertIsNone(active_seasonal_event(today=datetime.date(2026, 12, 25), override="none"))
+
+    def test_christmas_ambient_gating_and_tui_alignment(self) -> None:
+        pet = PetState(happiness=75.0, energy=80.0, hunger=80.0, hygiene=90.0)
+        # With event disabled, seasonal animations never appear in ambient picks
+        eng_off = BehaviorEngine(rng=random.Random(1), event_override="none")
+        seen_off = {eng_off._pick_ambient(pet, now=10.0)[0].anim_id for _ in range(150)}
+        self.assertNotIn("snowman", seen_off)
+        self.assertNotIn("ice_skating", seen_off)
+        self.assertNotIn("gift", seen_off)
+
+        # With christmas enabled, snowman, ice_skating, and gift appear in ambient picks
+        eng_on = BehaviorEngine(rng=random.Random(1), event_override="christmas")
+        seen_on = {eng_on._pick_ambient(pet, now=10.0)[0].anim_id for _ in range(150)}
+        self.assertIn("snowman", seen_on)
+        self.assertIn("ice_skating", seen_on)
+        self.assertIn("gift", seen_on)
+
+        # TUI renders cleanly with exact BOX_WIDTH when snowfall and XMAS badge are active
+        with tempfile.TemporaryDirectory() as td:
+            app = TamagotchiApp(state_path=Path(td) / "xmas.json", mode="hd", event="christmas")
+            lines = app.render_lines()
+            self.assertIn("XMAS", strip_ansi(lines[2]))
+            for idx, line in enumerate(lines):
+                self.assertEqual(len(strip_ansi(line)), BOX_WIDTH, f"xmas L{idx}: {strip_ansi(line)!r}")
 
 
 if __name__ == "__main__":

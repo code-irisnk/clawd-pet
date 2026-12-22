@@ -38,6 +38,12 @@ CLAUDE_WEB_GIFS: List[Tuple[str, str, str]] = [
     ("Clawd-Coffee.gif",    "Coffee",    "Reactive"),
 ]
 
+CLAUDE_LOTTIE_ANIMS: List[Tuple[str, str, str]] = [
+    ("xmas_1_ccad5a3ca.json",       "Snowman",    "Seasonal"),
+    ("xmas_2_cbe9add05.json",       "IceSkating", "Seasonal"),
+    ("linen_harbor_cdb31a948.json", "Gift",       "Seasonal"),
+]
+
 
 def _to_base36(n: int) -> str:
     digits = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -600,15 +606,123 @@ def rip_claude_code_cli(cli_paths: Optional[List[Path]] = None) -> Dict[str, Dic
     return {}
 
 
-def rip_all(output_path: Path = OUTPUT_PATH, gif_dir: Optional[Path] = None) -> Dict[str, Dict[str, Any]]:
+def _eval_lottie_opacity(o_prop: Dict[str, Any], frame: int) -> float:
+    k = o_prop.get("k")
+    if isinstance(k, (int, float)):
+        return float(k)
+    if isinstance(k, list) and k and isinstance(k[0], dict):
+        val = 0.0
+        for kf in k:
+            if frame >= kf["t"]:
+                s = kf.get("s", [0])
+                val = float(s[0] if isinstance(s, list) else s)
+            else:
+                break
+        return val
+    return 100.0
+
+
+def _rasterize_pixel_lottie(obj: Dict[str, Any], source: str, category: str, cell: int = 50) -> Dict[str, Any]:
+    """Rasterize a grid-aligned pixel-art Lottie JSON (2750x1850 @ 50px cells) into base+deltas."""
+    n_frames = int(obj["op"])
+    fps = float(obj.get("fr", 12.0))
+
+    groups: List[Tuple[List[Tuple[int, int, int, int]], str, Dict[str, Any]]] = []
+    min_gx = min_gy = 10**9
+    max_gx = max_gy = -10**9
+    x_off: Optional[float] = None
+
+    for layer in obj.get("layers", []):
+        for sh in layer.get("shapes", []):
+            rects: List[Tuple[int, int, int, int]] = []
+            color: Optional[str] = None
+            op_prop: Dict[str, Any] = {"k": 100}
+            for it in sh.get("it", []):
+                ty = it.get("ty")
+                if ty == "rc":
+                    px, py = it["p"]["k"]
+                    sw, shh = it["s"]["k"]
+                    x0 = px - sw / 2.0
+                    y0 = py - shh / 2.0
+                    if x_off is None:
+                        x_off = x0 % cell
+                    gx0 = int(round((x0 - x_off) / cell))
+                    gy0 = int(round(y0 / cell))
+                    gw = int(round(sw / cell))
+                    gh = int(round(shh / cell))
+                    rects.append((gx0, gy0, gw, gh))
+                    min_gx = min(min_gx, gx0)
+                    min_gy = min(min_gy, gy0)
+                    max_gx = max(max_gx, gx0 + gw)
+                    max_gy = max(max_gy, gy0 + gh)
+                elif ty == "fl":
+                    c = it["c"]["k"]
+                    color = f"#{round(c[0] * 255):02x}{round(c[1] * 255):02x}{round(c[2] * 255):02x}"
+                    op_prop = it.get("o", {"k": 100})
+            if rects and color is not None:
+                groups.append((rects, color, op_prop))
+
+    w = max_gx - min_gx
+    h = max_gy - min_gy
+    palette: List[str] = []
+    pal_idx: Dict[str, int] = {}
+
+    def get_col(hx: str) -> int:
+        if hx not in pal_idx:
+            pal_idx[hx] = len(palette)
+            palette.append(hx)
+        return pal_idx[hx]
+
+    frames: List[List[int]] = []
+    for fi in range(n_frames):
+        grid = [-1] * (w * h)
+        # Lottie paints shapes from last to first (index 0 is front-most)
+        for rects, color, op_prop in reversed(groups):
+            if _eval_lottie_opacity(op_prop, fi) < 50.0:
+                continue
+            ci = get_col(color)
+            for gx0, gy0, gw, gh in rects:
+                for yy in range(gy0 - min_gy, gy0 - min_gy + gh):
+                    row_off = yy * w
+                    for xx in range(gx0 - min_gx, gx0 - min_gx + gw):
+                        grid[row_off + xx] = ci
+        frames.append(grid)
+
+    return _encode_frames(w, h, fps, palette, frames, source=source, category=category)
+
+
+def rip_claude_lottie(lottie_dir: Optional[Path] = None) -> Dict[str, Dict[str, Any]]:
+    """Extract official seasonal Clawd Lottie JSON animations."""
+    if lottie_dir is None or not lottie_dir.exists():
+        return {}
+    out: Dict[str, Dict[str, Any]] = {}
+    for filename, source_key, category in CLAUDE_LOTTIE_ANIMS:
+        path = lottie_dir / filename
+        if not path.exists():
+            continue
+        obj = json.loads(path.read_text(encoding="utf-8"))
+        out[source_key] = _rasterize_pixel_lottie(obj, source="claude-web", category=category)
+    return out
+
+
+def rip_all(
+    output_path: Path = OUTPUT_PATH,
+    gif_dir: Optional[Path] = None,
+    lottie_dir: Optional[Path] = None,
+    merge: bool = False,
+) -> Dict[str, Dict[str, Any]]:
     combined: Dict[str, Dict[str, Any]] = {}
+    if merge and output_path.exists():
+        combined.update(json.loads(output_path.read_text(encoding="utf-8")))
     desktop = rip_claude_desktop()
     vscode = rip_vscode_extension()
     web = rip_claude_web(gif_dir=gif_dir)
+    lottie = rip_claude_lottie(lottie_dir=lottie_dir)
     cli = rip_claude_code_cli()
     combined.update(desktop)
     combined.update(vscode)
     combined.update(web)
+    combined.update(lottie)
     combined.update(cli)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -619,9 +733,11 @@ def rip_all(output_path: Path = OUTPUT_PATH, gif_dir: Optional[Path] = None) -> 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Extract official Clawd pixel animations.")
     parser.add_argument("--gif-dir", type=Path, default=None, help="Directory containing official claude.ai Clawd GIFs.")
+    parser.add_argument("--lottie-dir", type=Path, default=None, help="Directory containing official seasonal Clawd Lottie JSONs.")
+    parser.add_argument("--merge", action="store_true", help="Preserve existing animations in ripped_animations.json when re-extracting.")
     args = parser.parse_args()
 
-    anims = rip_all(gif_dir=args.gif_dir)
+    anims = rip_all(gif_dir=args.gif_dir, lottie_dir=args.lottie_dir, merge=args.merge)
     by_src: Dict[str, int] = {}
     for meta in anims.values():
         by_src[meta["source"]] = by_src.get(meta["source"], 0) + 1

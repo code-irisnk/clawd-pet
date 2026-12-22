@@ -27,7 +27,7 @@ else:
     import termios
     import tty
 
-from .animations import ANIM_CATALOG
+from .animations import ANIM_CATALOG, active_seasonal_event
 from .behavior import BehaviorEngine
 from .minigames import HulaHopGame, MiniGame, ShipItGame, WhichWayGame
 from .pet import PetState, StateLock, _clamp, get_state_path, load_state, save_state
@@ -250,6 +250,60 @@ def _drain_windows_input() -> List[str]:
     return keys
 
 
+SNOW_FLAKES: List[Tuple[int, int, int, str]] = [
+    # (base_col, row_phase, speed_div, glyph)
+    (3,  0, 2, "."),
+    (9,  5, 3, "*"),
+    (15, 2, 2, "."),
+    (22, 9, 3, "."),
+    (28, 4, 2, "*"),
+    (35, 1, 3, "."),
+    (40, 7, 2, "."),
+]
+
+
+def _overlay_snow(rows: List[str], tick: int, width: int, dim: bool = False) -> List[str]:
+    """Sprinkle falling snowflakes into empty space cells without altering row width or sprite pixels."""
+    n_rows = len(rows)
+    if n_rows == 0:
+        return rows
+    snow_positions: dict[int, dict[int, str]] = {}
+    for col, phase, speed, glyph in SNOW_FLAKES:
+        r = (tick // speed + phase) % n_rows
+        drift = ((tick // (speed * 3) + phase) % 3) - 1
+        c = max(0, min(width - 1, col + drift))
+        snow_positions.setdefault(r, {})[c] = glyph
+
+    snow_col = MUTED if dim else fg((203, 213, 225))
+    out: List[str] = []
+    for r_idx, row in enumerate(rows):
+        targets = snow_positions.get(r_idx)
+        if not targets:
+            out.append(row)
+            continue
+        # Walk visible columns while preserving ANSI escape sequences verbatim
+        parts: List[str] = []
+        vis_col = 0
+        i = 0
+        n = len(row)
+        while i < n:
+            if row[i] == "\x1b":
+                m = ANSI_RE.match(row, i)
+                if m:
+                    parts.append(m.group(0))
+                    i = m.end()
+                    continue
+            ch = row[i]
+            if ch == " " and vis_col in targets:
+                parts.append(f"{snow_col}{targets[vis_col]}{RESET}")
+            else:
+                parts.append(ch)
+            vis_col += 1
+            i += 1
+        out.append("".join(parts))
+    return out
+
+
 class TamagotchiApp:
     def __init__(
         self,
@@ -257,10 +311,12 @@ class TamagotchiApp:
         name: Optional[str] = None,
         mode: Optional[str] = None,
         bell: Optional[bool] = None,
+        event: Optional[str] = None,
     ) -> None:
         self.state_path = state_path
+        self.event_override: Optional[str] = event
         self.state: PetState = load_state(path=state_path, name=name)
-        self.behavior = BehaviorEngine()
+        self.behavior = BehaviorEngine(event_override=event)
         self.running = True
 
         saved_mode = self.state.settings.get("mode", "hd")
@@ -590,12 +646,16 @@ class TamagotchiApp:
 
         save_state(self.state, self.state_path)
 
+    @property
+    def active_event(self) -> Optional[str]:
+        return active_seasonal_event(override=self.event_override)
+
     def _hard_reset(self) -> None:
         now = time.time()
         self.state = PetState(name="Clawd", born_at=now, last_tick=now, thought="fresh terminal, fresh Clawd!")
         self.state.settings["mode"] = self.mode
         self.state.log("Started a fresh Clawd")
-        self.behavior = BehaviorEngine()
+        self.behavior = BehaviorEngine(event_override=self.event_override)
         self.behavior.emit("greet")
         save_state(self.state, self.state_path)
         self._show_toast("Clawd reset to Generation 1.")
@@ -740,12 +800,15 @@ class TamagotchiApp:
             badge = f"{YELLOW}{BOLD}{b}{RESET} "
         elif self.state.lights_off:
             badge = f"{MUTED}DARK{RESET} "
+        elif self.active_event == "christmas":
+            badge = f"{CYAN}XMAS{RESET} "
         gap2 = max(1, ENCLOSURE_INNER - len(_strip_ansi(left2)) - len(_strip_ansi(badge)))
         hdr2 = f"{border_col}│{RESET}{left2}{' ' * gap2}{badge}{border_col}│{RESET}"
 
         # Enclosure
         dim_sprite = self.state.sick or self.state.lights_off
         enclosure_rows: List[str] = []
+        snow_active = self.active_event == "christmas" and self.scene != "minigame" and not self.state.is_critical
 
         if self.mode == "hd":
             px, frame_idx, clip = self.behavior.current_hd_frame(now_mono)
@@ -766,6 +829,9 @@ class TamagotchiApp:
                 p_txt = f"{YELLOW}{BOLD}{clip.prop}{RESET}"
                 p_vis = len(clip.prop)
                 pix_rows[1] = (" " * max(1, ENCLOSURE_INNER - p_vis - 2)) + p_txt + "  "
+
+            if snow_active:
+                pix_rows = _overlay_snow(pix_rows, int(now_mono * 4), ENCLOSURE_INNER, dim=dim_sprite)
 
             for row in pix_rows:
                 enclosure_rows.append(f"{border_col}│{RESET}{row}{border_col}│{RESET}")
@@ -973,7 +1039,7 @@ class TamagotchiApp:
 
         if t - self._last_thought_at >= 10.0:
             self._last_thought_at = t
-            self.state.refresh_thought()
+            self.state.refresh_thought(event=self.active_event)
 
         self.behavior.update(self.state, now=t)
 
