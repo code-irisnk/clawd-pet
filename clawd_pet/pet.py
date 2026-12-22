@@ -1160,6 +1160,42 @@ class PetState:
         else:
             self.thought = random.choice(IDLE_THOUGHTS)
 
+    def status_dict(self) -> Dict[str, Any]:
+        """Return a concise, JSON-serializable snapshot for --status / --json."""
+        return {
+            "name": self.name,
+            "generation": self.generation,
+            "stage": self.stage,
+            "title": self.title,
+            "mood": self.mood,
+            "age_seconds": round(self.age_seconds),
+            "asleep": self.asleep,
+            "lights_off": self.lights_off,
+            "sick": self.sick,
+            "critical": self.is_critical,
+            "deprecated": self.deprecated,
+            "sitter": self.sitter_active,
+            "working": self.is_working,
+            "messes": self.messes,
+            "credits": self.credits,
+            "xp": self.xp,
+            "weight_tokens": self.weight_tokens,
+            "weight_cap": self.weight_cap,
+            "context_overflow": self.context_overflow,
+            "pending_call": self.pending_call.get("kind") if self.pending_call else None,
+            "traits": list(self.traits),
+            "stats": {
+                "hunger": round(self.hunger),
+                "happiness": round(self.happiness),
+                "energy": round(self.energy),
+                "hygiene": round(self.hygiene),
+                "health": round(self.health),
+                "discipline": round(self.discipline),
+                "bond": round(self.bond),
+            },
+            "thought": self.thought,
+        }
+
     # ── Serialization & v1 Migration ─────────────────────────────────────
 
     def to_dict(self) -> Dict[str, Any]:
@@ -1426,14 +1462,19 @@ def get_state_path(override: Optional[str] = None) -> Path:
     return DEFAULT_STATE_PATH
 
 
-def load_state(path: Optional[Path] = None, name: Optional[str] = None, now: Optional[float] = None) -> PetState:
+def load_state(
+    path: Optional[Path] = None,
+    name: Optional[str] = None,
+    now: Optional[float] = None,
+    readonly: bool = False,
+) -> PetState:
     target = path or get_state_path()
     t = time.time() if now is None else now
     if target.exists():
         try:
             raw = json.loads(target.read_text(encoding="utf-8"))
             is_v1 = raw.get("schema_version") != SCHEMA_VERSION
-            if is_v1:
+            if is_v1 and not readonly:
                 bak = target.with_name("state.v1.bak")
                 if not bak.exists():
                     shutil.copy2(target, bak)
@@ -1441,15 +1482,16 @@ def load_state(path: Optional[Path] = None, name: Optional[str] = None, now: Opt
             if name:
                 state.name = name
             state.simulate_offline(now=t)
-            if is_v1:
+            if is_v1 and not readonly:
                 save_state(state, target)
             return state
         except (OSError, json.JSONDecodeError, TypeError, ValueError):
-            corrupt = target.with_name(f"state.corrupt-{int(t)}.json")
-            try:
-                target.replace(corrupt)
-            except OSError:
-                pass
+            if not readonly:
+                corrupt = target.with_name(f"state.corrupt-{int(t)}.json")
+                try:
+                    target.replace(corrupt)
+                except OSError:
+                    pass
             fresh = PetState(name=name or "Clawd", born_at=t, last_tick=t, thought="Save was corrupt — started a new egg!")
             fresh.log("Recovered from corrupt save file", t)
             return fresh
