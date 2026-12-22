@@ -1,4 +1,4 @@
-"""Single source of truth for all 37 official ripped Clawd animations.
+"""Single source of truth for all 38 official ripped Clawd animations.
 
 Maps untouched source keys in ripped_animations.json to canonical snake_case IDs,
 accurate human-readable display names, gameplay roles, hero frames, and compact fallbacks.
@@ -92,6 +92,7 @@ ANIM_LIST: List[Anim] = [
     Anim("cooking",           "Cooking",           "Cooking",               "ambient",   2, 12.0, "typing",     8),
     Anim("snowman",           "Snowman",           "Snowman",               "ambient",   1, 12.0, "celebrate", 35, flippable=True, event="christmas"),
     Anim("ice_skating",       "Ice Skating",       "IceSkating",            "ambient",   1, 12.0, "dance",     15, flippable=True, event="christmas"),
+    Anim("snowboarding",      "Snowboarding",      "Snowboarding",          "ambient",   1, 12.0, "dance",      9, flippable=True, event="christmas"),
     Anim("gift",              "Gift",              "Gift",                  "ambient",   1, 12.0, "celebrate", 33, flippable=True, event="christmas"),
 ]
 
