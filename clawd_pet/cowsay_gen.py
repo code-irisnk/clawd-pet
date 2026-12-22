@@ -95,7 +95,7 @@ def build_compact_cowfile(pose_name: str = "default", color: bool = True) -> str
 
 def build_hd_cowfile(anim: PixelAnimation, frame_idx: int, label: str) -> str:
     """Build an HD half-block truecolor cowsay .cow file from a catalog hero frame."""
-    rendered = anim.render_frame(frame_idx)
+    rendered = anim.render_frame(frame_idx, color_mode="truecolor")
     while rendered and not rendered[0].strip():
         rendered.pop(0)
     while rendered and not rendered[-1].strip():

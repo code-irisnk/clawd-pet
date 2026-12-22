@@ -440,5 +440,68 @@ class TestSickBehaviorStability(unittest.TestCase):
         self.assertEqual(eng.active_clip().loops, 0)
 
 
+class TestPlatformResilience(unittest.TestCase):
+    def test_state_lock_blocks_second_instance_until_released(self) -> None:
+        from clawd_pet.pet import StateLock, StateLockedError
+
+        with tempfile.TemporaryDirectory() as td:
+            state_path = Path(td) / "state.json"
+            with StateLock(state_path):
+                with self.assertRaises(StateLockedError):
+                    with StateLock(state_path, timeout=0.0):
+                        pass
+            # After release, locking succeeds again
+            with StateLock(state_path):
+                pass
+
+    def test_get_state_path_respects_xdg_and_env_override(self) -> None:
+        import os
+        from unittest import mock
+        from clawd_pet import pet as pet_mod
+
+        with tempfile.TemporaryDirectory() as td:
+            fake_default = Path(td) / "nonexistent" / "state.json"
+            with mock.patch.object(pet_mod, "DEFAULT_STATE_PATH", fake_default):
+                with mock.patch.dict(os.environ, {"XDG_DATA_HOME": td}, clear=False):
+                    os.environ.pop("CLAWD_PET_STATE", None)
+                    p = pet_mod.get_state_path()
+                    if sys.platform != "win32":
+                        self.assertEqual(p, Path(td) / "clawd-pet" / "state.json")
+
+                custom = str(Path(td) / "custom.json")
+                with mock.patch.dict(os.environ, {"CLAWD_PET_STATE": custom}, clear=False):
+                    self.assertEqual(pet_mod.get_state_path(), Path(custom))
+
+    def test_color_mode_detection_and_256_quantization(self) -> None:
+        import os
+        from unittest import mock
+        from clawd_pet.sprites import CLAWD_BODY_RGB, bg, detect_color_mode, fg, rgb_to_256
+
+        idx = rgb_to_256(CLAWD_BODY_RGB)
+        self.assertTrue(16 <= idx <= 255)
+        self.assertEqual(fg(CLAWD_BODY_RGB, color_mode="none"), "")
+        self.assertEqual(bg(CLAWD_BODY_RGB, color_mode="none"), "")
+        self.assertEqual(fg(CLAWD_BODY_RGB, color_mode="256"), f"\x1b[38;5;{idx}m")
+        self.assertEqual(fg(CLAWD_BODY_RGB, color_mode="truecolor"), "\x1b[38;2;217;119;87m")
+
+        with mock.patch.dict(os.environ, {"NO_COLOR": "1"}, clear=True):
+            self.assertEqual(detect_color_mode(), "none")
+        with mock.patch.dict(os.environ, {"TERM": "xterm-256color"}, clear=True):
+            self.assertEqual(detect_color_mode(), "256")
+        with mock.patch.dict(os.environ, {"TERM": "xterm-256color", "COLORTERM": "truecolor"}, clear=True):
+            self.assertEqual(detect_color_mode(), "truecolor")
+
+    def test_bell_toggle_and_attention_call_trigger(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            app = TamagotchiApp(state_path=Path(td) / "state.json", mode="compact")
+            self.assertFalse(app.state.settings.get("bell", False))
+            app.handle_keys(["!"])
+            self.assertTrue(app.state.settings["bell"])
+
+            app.state.pending_call = {"kind": "hunger", "fake": False, "since": time.time(), "mistake_counted": False}
+            app.step_frame(time.monotonic())
+            self.assertTrue(app._pending_bell)
+
+
 if __name__ == "__main__":
     unittest.main()
