@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from .animations import ANIM_CATALOG, Anim
+from .animations import ANIM_CATALOG, Anim, active_seasonal_event
 from .pet import PetState
 from .pixel_renderer import PixelAnimation, get_pixel_animation
 from .sprites import ANIMATIONS as COMPACT_ANIMATIONS, Pose
@@ -82,12 +82,22 @@ TRAIT_BONUSES: Dict[str, Dict[str, int]] = {
     "night_owl": {"late_night_coding": 3, "coffee": 3, "lurking": 2},
 }
 
+# Seasonal event -> mood -> weighted ambient clips added while event is active
+EVENT_AMBIENT: Dict[str, Dict[str, List[Tuple[str, int]]]] = {
+    "christmas": {
+        "Ecstatic": [("ice_skating", 4), ("snowman", 3), ("gift", 3)],
+        "Content": [("snowman", 4), ("ice_skating", 3), ("gift", 3)],
+        "Bored": [("snowman", 2), ("ice_skating", 1), ("gift", 2)],
+    },
+}
+
 
 class BehaviorEngine:
     """Drives both HD ripped animations and Compact sequences from PetState & gameplay events."""
 
-    def __init__(self, rng: Optional[random.Random] = None) -> None:
+    def __init__(self, rng: Optional[random.Random] = None, event_override: Optional[str] = None) -> None:
         self.rng = rng or random.Random()
+        self.event_override = event_override
 
         self.current: ClipSpec = ClipSpec("wave", loops=1)
         self.chain: List[ClipSpec] = []          # queued follow-up clips (e.g. sparkler -> confetti)
@@ -209,6 +219,11 @@ class BehaviorEngine:
     def _pick_ambient(self, state: PetState, now: float) -> List[ClipSpec]:
         mood = state.mood
         pool = list(MOOD_AMBIENT.get(mood, MOOD_AMBIENT["Content"]))
+
+        # Seasonal event animations
+        ev = active_seasonal_event(override=self.event_override)
+        if ev and ev in EVENT_AMBIENT:
+            pool.extend(EVENT_AMBIENT[ev].get(mood, []))
 
         # Trait biases
         in_bed, _ = state.schedule_window(time.time())

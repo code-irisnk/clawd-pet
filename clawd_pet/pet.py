@@ -103,6 +103,16 @@ IDLE_THOUGHTS = [
     "sudo make me a snack",
 ]
 
+CHRISTMAS_THOUGHTS = [
+    "building a snowman in the terminal...",
+    "lacing up my ice skates!",
+    "let it snow, let it compile",
+    "hot cocoa and warm CPUs",
+    "checking the naughty/nice git log",
+    "decking the enclosure with unicode blocks",
+    "freezing my dependencies for winter",
+]
+
 RECOVER_THOUGHTS = [
     "recovered from a crash!",
     "back online! uptime: 0s and counting.",
@@ -1228,7 +1238,7 @@ class PetState:
         self.thought = "Sitter is watching Clawd…"
         return "sitter", self.thought
 
-    def refresh_thought(self) -> None:
+    def refresh_thought(self, event: Optional[str] = None) -> None:
         if self.deprecated:
             self.thought = f"{self.name} v{self.generation} has been gracefully deprecated."
         elif self.sitter_active:
@@ -1252,7 +1262,10 @@ class PetState:
         elif self.context_overflow:
             self.thought = "context overflow! try [P] -> Exercise"
         else:
-            self.thought = random.choice(IDLE_THOUGHTS)
+            if event == "christmas" and random.random() < 0.45:
+                self.thought = random.choice(CHRISTMAS_THOUGHTS)
+            else:
+                self.thought = random.choice(IDLE_THOUGHTS)
 
     def apply_hook_event(self, kind: str, now: Optional[float] = None) -> Tuple[bool, str]:
         """Apply a rate-limited external coding hook event (commit, tests-pass, tests-fail, session-done)."""

@@ -9,6 +9,8 @@ clawd-pet, clawdsay \- Clawd terminal Tamagotchi pet and cowsay wrapper
 .BR hd | compact ]
 .RB [ \-\-state
 .IR file ]
+.RB [ \-\-season
+.BR auto | christmas | none ]
 .br
 .B clawd-pet \-\-poses
 .RB [ \-\-no\-color ]
@@ -64,6 +66,15 @@ for a new save.
 .BI \-\-state " file"
 Read and write the save at
 .IR file .
+.TP
+.BR \-\-season " \fBauto\fR|\fBchristmas\fR|\fBnone\fR"
+Control seasonal events.
+.B auto
+(default) enables the Christmas event from December 15 through January 5;
+.B christmas
+forces it on;
+.B none
+disables seasonal events.
 .TP
 .B \-\-poses
 Print the compact terminal poses and exit.
@@ -147,6 +158,16 @@ Save and quit.
 .B CLAWD_PET_STATE
 Path of the save file, used when
 .B \-\-state
+is not given.
+.TP
+.B CLAWD_PET_SEASON
+Seasonal event override
+.RB ( auto ,
+.BR christmas ,
+or
+.BR none ),
+used when
+.B \-\-season
 is not given.
 .TP
 .B COWPATH

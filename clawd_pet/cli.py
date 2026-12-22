@@ -126,6 +126,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         default=None,
         help="Enable or disable terminal alert bell on attention calls.",
     )
+    parser.add_argument(
+        "--season",
+        choices=["auto", "christmas", "none"],
+        default=None,
+        help="Seasonal event mode: auto (calendar dates), christmas, or none.",
+    )
 
     args = parser.parse_args(argv)
 
@@ -158,7 +164,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(format_status_line(state, color=use_color))
         return 0
 
-    app = TamagotchiApp(state_path=state_path, name=args.name, mode=args.mode, bell=args.bell)
+    app = TamagotchiApp(state_path=state_path, name=args.name, mode=args.mode, bell=args.bell, event=args.season)
     try:
         app.run()
     except StateLockedError as exc:

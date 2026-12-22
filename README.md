@@ -8,7 +8,7 @@
   Official Clawd mascot as a terminal Tamagotchi pet, with a cowsay collection.
 </p>
 
-`clawd-pet` has 34 pixel animations extracted from Claude Desktop, the Claude Code VS Code extension, Claude Code CLI, and `claude.ai`, plus the 3-row Unicode poses from Claude Code in the terminal. It needs Python 3.10 or newer and no other packages.
+`clawd-pet` has 37 pixel animations extracted from Claude Desktop, the Claude Code VS Code extension, Claude Code CLI, and `claude.ai`, plus the 3-row Unicode poses from Claude Code in the terminal. It needs Python 3.10 or newer and no other packages.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/code-irisnk/clawd-pet/main/assets/previews/preview-tamagotchi.gif" alt="Clawd Tamagotchi care and compact mode preview" width="320">
@@ -65,12 +65,13 @@ ln -sf "$PWD/bin/clawdsay" ~/.local/bin/clawdsay
 ## Tamagotchi
 
 ```bash
-clawd-pet                # HD half-block pixel mode (default)
-clawd-pet --mode compact # 3-row Claude Code terminal mode
-clawd-pet --poses        # print the compact terminal poses
+clawd-pet                  # HD half-block pixel mode (default)
+clawd-pet --mode compact   # 3-row Claude Code terminal mode
+clawd-pet --season christmas # preview the Christmas event (auto-active Dec 15 - Jan 5)
+clawd-pet --poses          # print the compact terminal poses
 ```
 
-Clawd chooses each of the 34 animations itself, based on its mood, vitals, schedule, care actions, and mini-games. You cannot switch animations by hand.
+Clawd chooses each of the 37 animations itself, based on its mood, vitals, schedule, care actions, mini-games, and seasonal events (such as the Christmas event from December 15 to January 5, which adds Snowman, Ice Skating, and Gift animations, falling snow, and winter thoughts). You cannot switch animations by hand.
 
 State is saved to `~/.local/share/clawd-pet/state.json`. When you reopen the app, it replays the time you were away.
 
@@ -105,7 +106,7 @@ State is saved to `~/.local/share/clawd-pet/state.json`. When you reopen the app
 
 ## Cowsay
 
-`cows/` contains 43 canonical cowfiles (9 compact terminal poses and all 34 HD animation hero frames), plus legacy aliases listed in [cows/ALIASES.md](cows/ALIASES.md).
+`cows/` contains 46 canonical cowfiles (9 compact terminal poses and all 37 HD animation hero frames), plus legacy aliases listed in [cows/ALIASES.md](cows/ALIASES.md).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/code-irisnk/clawd-pet/main/assets/previews/preview-cowsay.png" alt="clawdsay preview with compact, sleepy, and eureka cowfiles" width="360">

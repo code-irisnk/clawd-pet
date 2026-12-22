@@ -1,4 +1,4 @@
-"""Single source of truth for all 34 official ripped Clawd animations.
+"""Single source of truth for all 37 official ripped Clawd animations.
 
 Maps untouched source keys in ripped_animations.json to canonical snake_case IDs,
 accurate human-readable display names, gameplay roles, hero frames, and compact fallbacks.
@@ -6,8 +6,37 @@ accurate human-readable display names, gameplay roles, hero frames, and compact 
 
 from __future__ import annotations
 
+import datetime
+import os
 from dataclasses import dataclass
 from typing import Dict, List, Optional
+
+
+VALID_EVENTS = ("christmas",)
+
+
+def active_seasonal_event(
+    today: Optional[datetime.date] = None,
+    override: Optional[str] = None,
+) -> Optional[str]:
+    """Return the active seasonal event name (e.g. 'christmas') or None.
+
+    Precedence: explicit override -> CLAWD_PET_SEASON env var -> local calendar date.
+    Christmas window runs Dec 15 through Jan 5 inclusive.
+    """
+    choice = override if override is not None else os.environ.get("CLAWD_PET_SEASON")
+    if choice is not None:
+        norm = choice.strip().lower()
+        if norm in ("none", "off", "false", "0"):
+            return None
+        if norm in VALID_EVENTS:
+            return norm
+        # "auto" or unrecognized falls through to calendar date
+
+    d = today if today is not None else datetime.date.today()
+    if (d.month == 12 and d.day >= 15) or (d.month == 1 and d.day <= 5):
+        return "christmas"
+    return None
 
 
 @dataclass(frozen=True)
@@ -22,6 +51,7 @@ class Anim:
     hero_frame: int          # representative frame for cowsay & previews
     flippable: bool = False  # render-time horizontal mirror allowed (JSON untouched)
     compact_prop: str = ""   # optional enclosure prop in compact mode (e.g. '⌨')
+    event: str = ""          # optional seasonal event gate (e.g. 'christmas')
 
 
 ANIM_LIST: List[Anim] = [
@@ -59,6 +89,9 @@ ANIM_LIST: List[Anim] = [
     Anim("soccer",            "Soccer",            "Soccer",                "care",      1, 12.0, "dance",     50, flippable=True),
     Anim("coffee",            "Coffee Break",      "Coffee",                "reaction",  1, 12.0, "idle",      25),
     Anim("cooking",           "Cooking",           "Cooking",               "ambient",   2, 12.0, "typing",     8),
+    Anim("snowman",           "Snowman",           "Snowman",               "ambient",   1, 12.0, "celebrate", 35, flippable=True, event="christmas"),
+    Anim("ice_skating",       "Ice Skating",       "IceSkating",            "ambient",   1, 12.0, "dance",     15, flippable=True, event="christmas"),
+    Anim("gift",              "Gift",              "Gift",                  "ambient",   1, 12.0, "celebrate", 33, flippable=True, event="christmas"),
 ]
 
 ANIM_CATALOG: Dict[str, Anim] = {a.id: a for a in ANIM_LIST}
