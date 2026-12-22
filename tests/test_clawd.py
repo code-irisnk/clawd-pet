@@ -277,10 +277,25 @@ class TestTUIAndMiniGames(unittest.TestCase):
 class TestCowsay(unittest.TestCase):
     def test_all_canonical_cowfiles_and_aliases_run_with_cowsay(self) -> None:
         cows_dir = PROJECT_ROOT / "cows"
-        written = generate_all(cows_dir)
-        # 9 compact + 34 HD canonical cowfiles
-        self.assertEqual(len(written), 43)
-        self.assertTrue((cows_dir / "ALIASES.md").exists())
+        with tempfile.TemporaryDirectory() as td:
+            gen_dir = Path(td)
+            written = generate_all(gen_dir)
+            # 9 compact + 34 HD canonical cowfiles
+            self.assertEqual(len(written), 43)
+            self.assertTrue((gen_dir / "ALIASES.md").exists())
+            # Verify checked-in cows/ matches generated output without mutating the repo
+            for filename, gen_path in written.items():
+                repo_path = cows_dir / filename
+                self.assertTrue(repo_path.exists(), f"Missing checked-in cowfile: {filename}")
+                self.assertEqual(
+                    repo_path.read_text(encoding="utf-8"),
+                    gen_path.read_text(encoding="utf-8"),
+                    f"Checked-in cowfile out of sync: {filename}",
+                )
+            self.assertEqual(
+                (cows_dir / "ALIASES.md").read_text(encoding="utf-8"),
+                (gen_dir / "ALIASES.md").read_text(encoding="utf-8"),
+            )
 
         if sys.platform == "win32" or shutil.which("cowsay") is None:
             self.skipTest("bin/clawdsay requires a POSIX shell and cowsay")
