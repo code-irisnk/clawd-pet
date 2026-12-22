@@ -31,10 +31,10 @@ def strip_ansi(s: str) -> str:
 
 
 class TestAnimationCatalog(unittest.TestCase):
-    def test_all_37_ripped_animations_are_mapped_one_to_one(self) -> None:
+    def test_all_38_ripped_animations_are_mapped_one_to_one(self) -> None:
         raw = load_ripped_animations()
-        self.assertEqual(len(raw), 37)
-        self.assertEqual(len(ANIM_LIST), 37)
+        self.assertEqual(len(raw), 38)
+        self.assertEqual(len(ANIM_LIST), 38)
         catalog_sources = {a.source for a in ANIM_LIST}
         self.assertEqual(catalog_sources, set(raw.keys()))
 
@@ -303,8 +303,8 @@ class TestCowsay(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             gen_dir = Path(td)
             written = generate_all(gen_dir)
-            # 9 compact + 37 HD canonical cowfiles
-            self.assertEqual(len(written), 46)
+            # 9 compact + 38 HD canonical cowfiles
+            self.assertEqual(len(written), 47)
             self.assertTrue((gen_dir / "ALIASES.md").exists())
             # Verify checked-in cows/ matches generated output without mutating the repo
             for filename, gen_path in written.items():
@@ -665,13 +665,15 @@ class TestChristmasEvent(unittest.TestCase):
         seen_off = {eng_off._pick_ambient(pet, now=10.0)[0].anim_id for _ in range(150)}
         self.assertNotIn("snowman", seen_off)
         self.assertNotIn("ice_skating", seen_off)
+        self.assertNotIn("snowboarding", seen_off)
         self.assertNotIn("gift", seen_off)
 
-        # With christmas enabled, snowman, ice_skating, and gift appear in ambient picks
+        # With christmas enabled, snowman, ice_skating, snowboarding, and gift appear in ambient picks
         eng_on = BehaviorEngine(rng=random.Random(1), event_override="christmas")
         seen_on = {eng_on._pick_ambient(pet, now=10.0)[0].anim_id for _ in range(150)}
         self.assertIn("snowman", seen_on)
         self.assertIn("ice_skating", seen_on)
+        self.assertIn("snowboarding", seen_on)
         self.assertIn("gift", seen_on)
 
         # TUI renders cleanly with exact BOX_WIDTH when snowfall and XMAS badge are active
@@ -725,7 +727,7 @@ class TestPixelEditor(unittest.TestCase):
 
                 with urllib.request.urlopen(f"{base}/api/animations") as r:
                     items = json.loads(r.read().decode("utf-8"))
-                    self.assertEqual(len(items), 37)
+                    self.assertEqual(len(items), 38)
 
                 with urllib.request.urlopen(f"{base}/api/animation/Swaying") as r:
                     anim = json.loads(r.read().decode("utf-8"))
