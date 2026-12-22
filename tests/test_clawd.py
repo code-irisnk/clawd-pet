@@ -540,5 +540,49 @@ class TestCLIStatus(unittest.TestCase):
             self.assertEqual(state_path.read_bytes(), before_bytes)
 
 
+class TestCLIHookEvents(unittest.TestCase):
+    def test_event_cli_applies_reward_and_rate_limits(self) -> None:
+        import io
+        from contextlib import redirect_stdout
+        from clawd_pet.cli import main as cli_main
+        from clawd_pet.pet import StateLock
+
+        with tempfile.TemporaryDirectory() as td:
+            state_path = Path(td) / "state.json"
+            pet = PetState(name="HookClawd", credits=10, xp=0)
+            save_state(pet, state_path)
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli_main(["--state", str(state_path), "--event", "commit"])
+            self.assertEqual(rc, 0)
+            self.assertIn("+¢5", buf.getvalue())
+
+            reloaded = load_state(state_path, readonly=True)
+            self.assertEqual(reloaded.credits, 15)
+            self.assertEqual(reloaded.xp, 4)
+            self.assertEqual(reloaded.pending_reaction, "work_done")
+
+            # Second immediate call of the same event is rate-limited
+            buf2 = io.StringIO()
+            with redirect_stdout(buf2):
+                rc2 = cli_main(["--state", str(state_path), "--event", "commit"])
+            self.assertEqual(rc2, 0)
+            self.assertIn("rate-limited", buf2.getvalue())
+            self.assertEqual(load_state(state_path, readonly=True).credits, 15)
+
+            # Different event succeeds immediately
+            buf3 = io.StringIO()
+            with redirect_stdout(buf3):
+                rc3 = cli_main(["--state", str(state_path), "--event", "tests-pass"])
+            self.assertEqual(rc3, 0)
+            self.assertEqual(load_state(state_path, readonly=True).credits, 21)
+
+            # While locked by another instance, --event exits cleanly with code 1
+            with StateLock(state_path):
+                rc_locked = cli_main(["--state", str(state_path), "--event", "session-done"])
+            self.assertEqual(rc_locked, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

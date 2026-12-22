@@ -305,6 +305,10 @@ class TamagotchiApp:
             self.behavior.emit("sitter")
         elif self.state.asleep:
             self.behavior.emit("nap_start")
+        elif self.state.pending_reaction:
+            ev = self.state.pending_reaction
+            self.state.pending_reaction = None
+            self.behavior.emit(ev)
         else:
             self.behavior.emit("greet")
 
