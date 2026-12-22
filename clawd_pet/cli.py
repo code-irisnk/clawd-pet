@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from .pet import PetState, StateLockedError, get_state_path, load_state
+from .pet import HOOK_EVENTS, PetState, StateLock, StateLockedError, get_state_path, load_state, save_state
 from .sprites import CLAWD_BODY_RGB, RESET, Pose, detect_color_mode, fg, render_pose
 from .tui import CALL_BADGE, TamagotchiApp
 
@@ -110,6 +110,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         help="Print pet status as JSON (implies --status) and exit.",
     )
     parser.add_argument(
+        "--event",
+        choices=list(HOOK_EVENTS),
+        default=None,
+        help="Record an external coding hook event (commit, tests-pass, tests-fail, session-done) and exit.",
+    )
+    parser.add_argument(
         "--no-color",
         action="store_true",
         help="Disable ANSI colors in --poses and --status.",
@@ -129,6 +135,19 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     state_path = Path(args.state).expanduser() if args.state else get_state_path()
+
+    if args.event:
+        try:
+            with StateLock(state_path, timeout=0.5):
+                state = load_state(path=state_path, name=args.name)
+                applied, msg = state.apply_hook_event(args.event)
+                if applied:
+                    save_state(state, state_path)
+                print(msg)
+                return 0
+        except StateLockedError as exc:
+            print(f"clawd-pet: {exc}", file=sys.stderr)
+            return 1
 
     if args.status or args.json:
         state = load_state(path=state_path, name=args.name, readonly=True)
