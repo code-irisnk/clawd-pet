@@ -786,9 +786,10 @@ class TamagotchiApp:
         hdr1 = f"{border_col}│{RESET}{left_hdr}{' ' * gap1}{right_hdr}{border_col}│{RESET}"
 
         # Row 2 subheader
+        age_str = _format_age(self.state.age_seconds)
         ctx_k = self.state.weight_tokens // 1000
         ctx_col = RED if self.state.context_overflow else WHITE
-        left2 = f" {MUTED}Age {_format_age(self.state.age_seconds)} · Gen {self.state.generation} · {ctx_col}{ctx_k}k ctx{MUTED} · {YELLOW}¢{self.state.credits}{RESET}"
+        left2 = f" {MUTED}Age {age_str} · Gen {self.state.generation} · {ctx_col}{ctx_k}k ctx{MUTED} · {YELLOW}¢{self.state.credits}{RESET}"
         badge = ""
         if self.state.sitter_active:
             badge = f"{CYAN}SITTER{RESET} "
@@ -802,7 +803,13 @@ class TamagotchiApp:
             badge = f"{MUTED}DARK{RESET} "
         elif self.active_event == "christmas":
             badge = f"{CYAN}XMAS{RESET} "
-        gap2 = max(1, ENCLOSURE_INNER - len(_strip_ansi(left2)) - len(_strip_ansi(badge)))
+        badge_vis = len(_strip_ansi(badge))
+        max_left2 = ENCLOSURE_INNER - badge_vis - (1 if badge_vis else 0)
+        if len(_strip_ansi(left2)) > max_left2:
+            left2 = f" {MUTED}{age_str} · G{self.state.generation} · {ctx_col}{ctx_k}k{MUTED} · {YELLOW}¢{self.state.credits}{RESET}"
+        if len(_strip_ansi(left2)) > max_left2:
+            left2 = _truncate_ansi(left2, max(0, max_left2))
+        gap2 = max(0, ENCLOSURE_INNER - len(_strip_ansi(left2)) - badge_vis)
         hdr2 = f"{border_col}│{RESET}{left2}{' ' * gap2}{badge}{border_col}│{RESET}"
 
         # Enclosure
