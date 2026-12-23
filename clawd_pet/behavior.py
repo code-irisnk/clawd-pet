@@ -36,11 +36,27 @@ MOOD_AMBIENT: Dict[str, List[Tuple[str, int]]] = {
     "Ecstatic": [
         ("sway", 2),
         ("dance_happy", 3),
+        ("dancing", 2),
         ("run", 2),
         ("crab_walk", 2),
         ("hula", 1),
+        ("hula_hoop", 2),
+        ("juggling", 2),
+        ("flipping", 2),
         ("soccer", 2),
         ("racing_car", 1),
+        ("skateboard", 2),
+        ("scooter", 2),
+        ("bike", 2),
+        ("astronaut", 2),
+        ("kite", 2),
+        ("arcade", 2),
+        ("rainbow", 2),
+        ("heart", 2),
+        ("confetti_happy", 2),
+        ("rose", 1),
+        ("pool", 1),
+        ("dive", 2),
     ],
     "Content": [
         ("sway", 5),
@@ -50,8 +66,21 @@ MOOD_AMBIENT: Dict[str, List[Tuple[str, int]]] = {
         ("think", 1),
         ("turn", 1),
         ("reading", 2),
+        ("notebook", 2),
         ("cooking", 2),
         ("coffee", 1),
+        ("headphones", 2),
+        ("shades", 2),
+        ("bubble", 2),
+        ("fishing", 2),
+        ("watering", 2),
+        ("berry_picking", 2),
+        ("blooming", 2),
+        ("stretching", 2),
+        ("climbing", 1),
+        ("hold_up", 1),
+        ("kite", 1),
+        ("dive", 1),
     ],
     "Bored": [
         ("look_around", 4),
@@ -61,33 +90,60 @@ MOOD_AMBIENT: Dict[str, List[Tuple[str, int]]] = {
         ("walk", 1),
         ("lurking", 3),
         ("reading", 1),
+        ("phone", 3),
+        ("watch", 3),
+        ("bubble", 2),
+        ("fishing", 2),
+        ("stretching", 2),
+        ("hold_up", 1),
+        ("hot", 1),
     ],
     "Grumpy": [
         ("disappointed", 3),
         ("glance", 2),
         ("sway", 1),
         ("lurking", 2),
+        ("watch", 2),
+        ("hot", 2),
     ],
     "Tired": [
         ("meditate", 3),
         ("sway", 2),
         ("coffee", 2),
+        ("snooze", 4),
+        ("stretching", 2),
+        ("pool", 1),
     ],
 }
 
 TRAIT_BONUSES: Dict[str, Dict[str, int]] = {
-    "staff_engineer": {"desktop_work": 3, "eureka": 3, "coffee": 2, "reading": 2},
-    "vibe_coder": {"hula": 3, "breakdance": 1, "cooking": 3, "racing_car": 2},
-    "rubber_duck": {"meditate": 3, "think": 3, "reading": 3, "lurking": 2},
-    "night_owl": {"late_night_coding": 3, "coffee": 3, "lurking": 2},
+    "staff_engineer": {"desktop_work": 3, "eureka": 3, "coffee": 2, "reading": 2, "notebook": 2, "headphones": 2},
+    "vibe_coder": {"hula": 3, "breakdance": 1, "cooking": 3, "racing_car": 2, "arcade": 2, "skateboard": 2, "shades": 2},
+    "rubber_duck": {"meditate": 3, "think": 3, "reading": 3, "lurking": 2, "fishing": 2, "watering": 2},
+    "night_owl": {"late_night_coding": 3, "coffee": 3, "lurking": 2, "headphones": 2, "phone": 2, "snooze": 2},
 }
 
 # Seasonal event -> mood -> weighted ambient clips added while event is active
 EVENT_AMBIENT: Dict[str, Dict[str, List[Tuple[str, int]]]] = {
     "christmas": {
-        "Ecstatic": [("ice_skating", 4), ("snowboarding", 4), ("snowman", 3), ("gift", 3)],
-        "Content": [("snowman", 4), ("ice_skating", 3), ("snowboarding", 3), ("gift", 3)],
-        "Bored": [("snowman", 2), ("ice_skating", 1), ("snowboarding", 2), ("gift", 2)],
+        "Ecstatic": [
+            ("ice_skating", 4), ("snowboarding", 4), ("snowman", 3), ("gift", 3),
+            ("bell", 4), ("sleigh", 4), ("santa", 3), ("cocoa", 2),
+        ],
+        "Content": [
+            ("snowman", 4), ("ice_skating", 3), ("snowboarding", 3), ("gift", 3),
+            ("bell", 3), ("cocoa", 4), ("santa", 3), ("sleigh", 3), ("frozen", 2),
+        ],
+        "Bored": [
+            ("snowman", 2), ("ice_skating", 1), ("snowboarding", 2), ("gift", 2),
+            ("cocoa", 2), ("shivering", 3), ("frozen", 3),
+        ],
+        "Grumpy": [
+            ("shivering", 3), ("frozen", 3),
+        ],
+        "Tired": [
+            ("cocoa", 3), ("shivering", 2),
+        ],
     },
 }
 

@@ -31,10 +31,10 @@ def strip_ansi(s: str) -> str:
 
 
 class TestAnimationCatalog(unittest.TestCase):
-    def test_all_38_ripped_animations_are_mapped_one_to_one(self) -> None:
+    def test_all_75_ripped_animations_are_mapped_one_to_one(self) -> None:
         raw = load_ripped_animations()
-        self.assertEqual(len(raw), 38)
-        self.assertEqual(len(ANIM_LIST), 38)
+        self.assertEqual(len(raw), 75)
+        self.assertEqual(len(ANIM_LIST), 75)
         catalog_sources = {a.source for a in ANIM_LIST}
         self.assertEqual(catalog_sources, set(raw.keys()))
 
@@ -303,8 +303,8 @@ class TestCowsay(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             gen_dir = Path(td)
             written = generate_all(gen_dir)
-            # 9 compact + 38 HD canonical cowfiles
-            self.assertEqual(len(written), 47)
+            # 9 compact + 75 HD canonical cowfiles
+            self.assertEqual(len(written), 84)
             self.assertTrue((gen_dir / "ALIASES.md").exists())
             # Verify checked-in cows/ matches generated output without mutating the repo
             for filename, gen_path in written.items():
@@ -662,19 +662,15 @@ class TestChristmasEvent(unittest.TestCase):
         pet = PetState(happiness=75.0, energy=80.0, hunger=80.0, hygiene=90.0)
         # With event disabled, seasonal animations never appear in ambient picks
         eng_off = BehaviorEngine(rng=random.Random(1), event_override="none")
-        seen_off = {eng_off._pick_ambient(pet, now=10.0)[0].anim_id for _ in range(150)}
-        self.assertNotIn("snowman", seen_off)
-        self.assertNotIn("ice_skating", seen_off)
-        self.assertNotIn("snowboarding", seen_off)
-        self.assertNotIn("gift", seen_off)
+        seen_off = {eng_off._pick_ambient(pet, now=10.0)[0].anim_id for _ in range(300)}
+        for seasonal in ("snowman", "ice_skating", "snowboarding", "gift", "bell", "cocoa", "frozen", "santa", "shivering", "sleigh"):
+            self.assertNotIn(seasonal, seen_off)
 
-        # With christmas enabled, snowman, ice_skating, snowboarding, and gift appear in ambient picks
+        # With christmas enabled, seasonal animations appear in ambient picks
         eng_on = BehaviorEngine(rng=random.Random(1), event_override="christmas")
-        seen_on = {eng_on._pick_ambient(pet, now=10.0)[0].anim_id for _ in range(150)}
-        self.assertIn("snowman", seen_on)
-        self.assertIn("ice_skating", seen_on)
-        self.assertIn("snowboarding", seen_on)
-        self.assertIn("gift", seen_on)
+        seen_on = {eng_on._pick_ambient(pet, now=10.0)[0].anim_id for _ in range(400)}
+        for seasonal in ("snowman", "ice_skating", "snowboarding", "gift", "bell", "cocoa", "santa", "sleigh"):
+            self.assertIn(seasonal, seen_on)
 
         # TUI renders cleanly with exact BOX_WIDTH when snowfall and XMAS badge are active
         with tempfile.TemporaryDirectory() as td:
@@ -727,7 +723,7 @@ class TestPixelEditor(unittest.TestCase):
 
                 with urllib.request.urlopen(f"{base}/api/animations") as r:
                     items = json.loads(r.read().decode("utf-8"))
-                    self.assertEqual(len(items), 38)
+                    self.assertEqual(len(items), 75)
 
                 with urllib.request.urlopen(f"{base}/api/animation/Swaying") as r:
                     anim = json.loads(r.read().decode("utf-8"))
