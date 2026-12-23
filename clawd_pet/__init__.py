@@ -1,3 +1,3 @@
 """Clawd Pet: official Claude Code mascot variations, animations, Tamagotchi, and cowsay."""
 
-__version__ = "0.5.1"
+__version__ = "0.6.0"
