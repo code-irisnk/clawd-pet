@@ -8,6 +8,7 @@ playable mini-games, Info/Help overlays, Sitter mode, and fixed 15 FPS rendering
 from __future__ import annotations
 
 import datetime
+import json
 import os
 import re
 import shutil
@@ -1033,6 +1034,8 @@ class TamagotchiApp:
             if self.state.deprecated and self.scene != "deprecated":
                 self._set_scene("deprecated")
 
+        self._poll_mcp_inbox(t)
+
         if self.scene == "minigame" and self.active_game is not None:
             self.active_game.update(t)
             if self.active_game.done:
@@ -1062,6 +1065,46 @@ class TamagotchiApp:
         if t - self._last_save_at >= 15.0:
             self._last_save_at = t
             save_state(self.state, self.state_path)
+
+    def _poll_mcp_inbox(self, now_mono: float) -> None:
+        """Process any care or hook requests sent by an MCP server while this TUI is live."""
+        if now_mono - getattr(self, "_last_inbox_poll", 0.0) < 0.15:
+            return
+        self._last_inbox_poll = now_mono
+        from .mcp import execute_request_on_state, inbox_dir_for
+
+        inbox = inbox_dir_for(self.state_path)
+        if not inbox.exists():
+            return
+        for req_path in sorted(inbox.glob("*.req.json")):
+            req_id = req_path.name[: -len(".req.json")]
+            res_path = inbox / f"{req_id}.res.json"
+            tmp_path = inbox / f".{req_id}.res.tmp"
+            try:
+                payload = json.loads(req_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                req_path.unlink(missing_ok=True)
+                continue
+            try:
+                req_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            result = execute_request_on_state(self.state, payload)
+            if result.get("ok"):
+                ev = result.get("event")
+                msg = str(result.get("message", ""))
+                if ev and self.scene != "minigame":
+                    self.behavior.emit(str(ev), now=now_mono)
+                if msg:
+                    self._show_toast(msg, duration=3.5)
+                if self.state.pending_reaction:
+                    self.state.pending_reaction = ""
+                save_state(self.state, self.state_path)
+            try:
+                tmp_path.write_text(json.dumps(result), encoding="utf-8")
+                tmp_path.replace(res_path)
+            except OSError:
+                pass
 
     def run(self) -> None:
         if not sys.stdin.isatty() or not sys.stdout.isatty():

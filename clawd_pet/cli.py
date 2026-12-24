@@ -116,6 +116,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         help="Record an external coding hook event (commit, tests-pass, tests-fail, session-done) and exit.",
     )
     parser.add_argument(
+        "--mcp",
+        action="store_true",
+        help="Run a stdio MCP server so coding agents can inspect and care for Clawd.",
+    )
+    parser.add_argument(
         "--no-color",
         action="store_true",
         help="Disable ANSI colors in --poses and --status.",
@@ -141,6 +146,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     state_path = Path(args.state).expanduser() if args.state else get_state_path()
+
+    if args.mcp:
+        from .mcp import run_mcp_server
+
+        return run_mcp_server(state_path=state_path, name=args.name)
 
     if args.event:
         try:

@@ -27,6 +27,39 @@ def _dim_rgb(rgb: RGB, factor: float = 0.65) -> RGB:
     return (int(rgb[0] * factor), int(rgb[1] * factor), int(rgb[2] * factor))
 
 
+def _is_clawd_orange(hx: str) -> bool:
+    r, g, b = _hex_to_rgb(hx)
+    return r >= 170 and 85 <= g <= 145 and 65 <= b <= 115 and (r - b) >= 80
+
+
+def _compute_anchor_x(w: int, h: int, palette_hex: List[str], frames: List[bytes]) -> float:
+    """Return Clawd's horizontal body center in frame coordinates so animations align on transition."""
+    orange_idx = {i for i, hx in enumerate(palette_hex) if _is_clawd_orange(hx)}
+    if not orange_idx or not frames:
+        return (w - 1) / 2.0
+
+    def frame_orange_bbox(buf: bytes) -> tuple[int, int, int]:
+        min_x, max_x, cnt = w, -1, 0
+        for y in range(h):
+            row = y * w
+            for x in range(w):
+                if buf[row + x] in orange_idx:
+                    cnt += 1
+                    if x < min_x:
+                        min_x = x
+                    if x > max_x:
+                        max_x = x
+        return cnt, min_x, max_x
+
+    cnt0, mn0, mx0 = frame_orange_bbox(frames[0])
+    if cnt0 >= 40:
+        return (mn0 + mx0) / 2.0
+    best = max((frame_orange_bbox(f) for f in frames), key=lambda t: t[0])
+    if best[0] > 0:
+        return (best[1] + best[2]) / 2.0
+    return (w - 1) / 2.0
+
+
 @dataclass
 class PixelAnimation:
     name: str
@@ -37,6 +70,11 @@ class PixelAnimation:
     fps: float
     palette_hex: List[str]
     frames: List[bytes]  # each frame is w*h bytes (255 = transparent)
+    anchor_x: Optional[float] = None
+
+    def __post_init__(self) -> None:
+        if self.anchor_x is None:
+            self.anchor_x = _compute_anchor_x(self.w, self.h, self.palette_hex, self.frames)
 
     @property
     def frame_duration(self) -> float:
@@ -72,7 +110,12 @@ class PixelAnimation:
         out_w = target_w if target_w is not None else w
         x_start = (w - out_w) // 2 if w > out_w else 0
         span = min(w, out_w)
-        base_left = (out_w - w) // 2 if out_w > w else 0
+        if out_w > w:
+            ax = self.anchor_x if self.anchor_x is not None else (w - 1) / 2.0
+            eff_cx = (w - 1 - ax) if flip else ax
+            base_left = int(round((out_w - 1) / 2.0 - eff_cx))
+        else:
+            base_left = 0
         max_left = max(0, out_w - span)
         left_pad = max(0, min(max_left, base_left + x_offset)) if out_w > w else 0
         right_pad = out_w - left_pad - span
