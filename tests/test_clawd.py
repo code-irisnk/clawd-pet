@@ -52,6 +52,19 @@ class TestAnimationCatalog(unittest.TestCase):
                 for row in rows:
                     self.assertEqual(len(strip_ansi(row)), ENCLOSURE_INNER)
 
+    def test_body_anchor_aligns_asymmetric_animations_to_default(self) -> None:
+        sway = get_pixel_animation("sway")
+        assert sway is not None and sway.anchor_x is not None
+        target_cx = (ENCLOSURE_INNER - 1) / 2.0
+        for cid in ("coffee", "cocoa", "arcade", "laptop", "late_night_coding", "rose", "gift"):
+            px = get_pixel_animation(cid)
+            assert px is not None and px.anchor_x is not None
+            for flip in (False, True):
+                eff_cx = (px.w - 1 - px.anchor_x) if flip else px.anchor_x
+                max_left = ENCLOSURE_INNER - px.w
+                left_pad = max(0, min(max_left, int(round(target_cx - eff_cx))))
+                self.assertLessEqual(abs((left_pad + eff_cx) - target_cx), 1.0, f"{cid} (flip={flip}) drifted")
+
 
 class TestCompactSprites(unittest.TestCase):
     def test_compact_closed_and_squint_eyes_and_geometry(self) -> None:
@@ -755,6 +768,98 @@ class TestPixelEditor(unittest.TestCase):
             finally:
                 server.shutdown()
                 server.server_close()
+
+
+class TestMCPServer(unittest.TestCase):
+    def test_mcp_stdio_protocol_tools_and_resources(self) -> None:
+        import io
+        from clawd_pet.mcp import ClawdMCPServer
+
+        with tempfile.TemporaryDirectory() as td:
+            state_path = Path(td) / "state.json"
+            pet = PetState(name="MCPClawd", hunger=50.0, credits=25, xp=10)
+            save_state(pet, state_path)
+
+            requests = [
+                {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
+                {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "clawd_status", "arguments": {}}},
+                {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "clawd_care", "arguments": {"action": "feed_meal"}}},
+                {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "clawd_event", "arguments": {"event": "commit"}}},
+                {"jsonrpc": "2.0", "id": 6, "method": "resources/list"},
+                {"jsonrpc": "2.0", "id": 7, "method": "resources/read", "params": {"uri": "clawd://status"}},
+                {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "clawd_care", "arguments": {"action": "nope"}}},
+            ]
+            out_buf = io.StringIO()
+            server = ClawdMCPServer(state_path=state_path)
+            rc = server.serve(inp=[json.dumps(r) + "\n" for r in requests], out=out_buf)
+            self.assertEqual(rc, 0)
+
+            responses = [json.loads(line) for line in out_buf.getvalue().splitlines() if line.strip()]
+            # Notification produces no response -> 8 responses
+            self.assertEqual([r["id"] for r in responses], [1, 2, 3, 4, 5, 6, 7, 8])
+
+            self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "clawd-pet")
+            tool_names = [t["name"] for t in responses[1]["result"]["tools"]]
+            self.assertEqual(tool_names, ["clawd_status", "clawd_care", "clawd_event"])
+
+            status_before = json.loads(responses[2]["result"]["content"][0]["text"])
+            self.assertEqual(status_before["name"], "MCPClawd")
+            self.assertEqual(status_before["stats"]["hunger"], 50)
+
+            care_res = json.loads(responses[3]["result"]["content"][0]["text"])
+            self.assertTrue(care_res["ok"])
+            self.assertFalse(care_res["live_tui"])
+            self.assertGreater(care_res["status"]["stats"]["hunger"], 50)
+
+            ev_res = json.loads(responses[4]["result"]["content"][0]["text"])
+            self.assertTrue(ev_res["ok"])
+            self.assertTrue(ev_res["applied"])
+            self.assertEqual(ev_res["status"]["credits"], 30)
+
+            self.assertEqual(responses[5]["result"]["resources"][0]["uri"], "clawd://status")
+            res_body = json.loads(responses[6]["result"]["contents"][0]["text"])
+            self.assertEqual(res_body["credits"], 30)
+
+            self.assertTrue(responses[7]["result"]["isError"])
+
+    def test_mcp_live_tui_inbox_bridge(self) -> None:
+        import threading
+        from clawd_pet.mcp import dispatch_mutation
+        from clawd_pet.pet import StateLock
+
+        with tempfile.TemporaryDirectory() as td:
+            state_path = Path(td) / "state.json"
+            app = TamagotchiApp(state_path=state_path, name="LiveClawd", mode="compact")
+            app.state.hunger = 40.0
+            save_state(app.state, state_path)
+
+            holder: dict[str, object] = {}
+            with StateLock(state_path):
+                def _call() -> None:
+                    holder["res"] = dispatch_mutation(
+                        state_path,
+                        {"kind": "care", "action": "feed_meal"},
+                        inbox_timeout=2.0,
+                    )
+
+                t = threading.Thread(target=_call)
+                t.start()
+                now = time.monotonic() + 1.0
+                for step in range(40):
+                    if not t.is_alive():
+                        break
+                    app.step_frame(now + step * 0.2)
+                    time.sleep(0.02)
+                t.join(timeout=2.0)
+
+            res = holder.get("res")
+            assert isinstance(res, dict)
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["live_tui"])
+            self.assertGreater(app.state.hunger, 40.0)
+            self.assertEqual(app.behavior.current.anim_id, "excited")
 
 
 if __name__ == "__main__":
