@@ -30,6 +30,10 @@ OUTPUT_PATH = Path(__file__).resolve().parent / "ripped_animations.json"
 
 MAX_SPRITE_WIDTH = 44  # matches TUI ENCLOSURE_INNER
 
+# (left, right) columns to trim from sprites slightly wider than the enclosure.
+# Scaling instead would drop pixel columns from Clawd's eyes and legs.
+TRIM_X: Dict[str, Tuple[int, int]] = {"Frozen": (2, 2), "Blooming": (1, 0)}
+
 CLAUDE_WEB_GIFS: List[Tuple[str, str, str]] = [
     ("Clawd-Lurking.gif",   "Lurking",   "Core"),
     ("Clawd-RacingCar.gif", "RacingCar", "Persona"),
@@ -42,6 +46,13 @@ CLAUDE_LOTTIE_ANIMS: List[Tuple[str, str, str]] = [
     ("xmas_1_ccad5a3ca.json",       "Snowman",    "Seasonal"),
     ("xmas_2_cbe9add05.json",       "IceSkating", "Seasonal"),
     ("linen_harbor_cdb31a948.json", "Gift",       "Seasonal"),
+]
+
+# From https://claude.dev/shared/video/acts/
+CLAUDE_DEV_ACTS: List[Tuple[str, str, str]] = [
+    ("Clawd-Heart.json",         "Heart",         "Reactive"),
+    ("Clawd-Blooming.json",      "Blooming",      "Persona"),
+    ("Clawd-ConfettiHappy.json", "ConfettiHappy", "Reactive"),
 ]
 
 
@@ -85,6 +96,60 @@ def _encode_frames(
         "base": base,
         "deltas": deltas,
     }
+
+
+def _trim_columns(entry: Dict[str, Any], left: int, right: int) -> Dict[str, Any]:
+    """Return an encoded entry with columns removed from its sides."""
+    w, h = entry["w"], entry["h"]
+    cur = [-1 if ch == "." else int(ch, 36) for ch in entry["base"]]
+
+    def _trimmed() -> List[int]:
+        return [v for y in range(h) for v in cur[y * w + left : (y + 1) * w - right]]
+
+    frames = [_trimmed()]
+    for delta in entry["deltas"]:
+        for token in delta.split(",") if delta else []:
+            cur[int(token[:-1], 36)] = -1 if token[-1] == "." else int(token[-1], 36)
+        frames.append(_trimmed())
+    return _encode_frames(
+        w - left - right, h, entry["fps"], entry["palette"], frames, source=entry["source"], category=entry["category"]
+    )
+
+
+def _stage_sleigh(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """Fit the 70px-wide Sleigh Ride on the 44x38 stage at full size by moving it, not scaling it.
+
+    Clawd hops in, gallops off to the right, rides back in from the left and hops out.
+    """
+    out_w, out_h, top = 44, 38, 6
+    w, h = entry["w"], entry["h"]
+    cur = [-1 if ch == "." else int(ch, 36) for ch in entry["base"]]
+    source_frames = [cur[:]]
+    for delta in entry["deltas"]:
+        for token in delta.split(",") if delta else []:
+            cur[int(token[:-1], 36)] = -1 if token[-1] == "." else int(token[-1], 36)
+        source_frames.append(cur[:])
+
+    # Frames 10-25 are two gallop strides; playing them twice leaves time to cross the stage
+    gallop = [*range(10, 26), *range(10, 28)]
+    leaving, returning = 13, len(gallop) - 13
+    travel = [round(43 * ((i + 1) / leaving) ** 2) for i in range(leaving)]
+    travel += [-round(70 * (1 - (i + 1) / returning) ** 2) for i in range(returning)]
+    shots = [(f, 0) for f in range(10)] + list(zip(gallop, travel)) + [(f, 0) for f in range(28, len(source_frames))]
+
+    frames: List[List[int]] = []
+    for f, dx in shots:
+        # The sleigh's runners sit 2px below Clawd's feet; lower the standing poses to the same ground
+        dy = 2 if f <= 3 or f >= 35 else 0
+        grid = [-1] * (out_w * out_h)
+        for i, v in enumerate(source_frames[f]):
+            x, y = i % w + 1 + dx, i // w - top + dy
+            if v >= 0 and 0 <= x < out_w and 0 <= y < out_h:
+                grid[y * out_w + x] = v
+        frames.append(grid)
+    return _encode_frames(
+        out_w, out_h, entry["fps"], entry["palette"], frames, source=entry["source"], category=entry["category"]
+    )
 
 
 def rip_claude_desktop(asar_path: Path = DESKTOP_ASAR) -> Dict[str, Dict[str, Any]]:
@@ -134,6 +199,10 @@ def rip_claude_desktop(asar_path: Path = DESKTOP_ASAR) -> Dict[str, Dict[str, An
             "base": entry["base"],
             "deltas": entry["deltas"],
         }
+        if name in TRIM_X:
+            out[name] = _trim_columns(out[name], *TRIM_X[name])
+    if "Sleigh" in out:
+        out["Sleigh"] = _stage_sleigh(out["Sleigh"])
     return out
 
 
@@ -691,8 +760,77 @@ def _rasterize_pixel_lottie(obj: Dict[str, Any], source: str, category: str, cel
     return _encode_frames(w, h, fps, palette, frames, source=source, category=category)
 
 
+def _rasterize_path_lottie(obj: Dict[str, Any], source: str, category: str, cell: int = 50) -> Dict[str, Any]:
+    """Rasterize a claude.dev act, whose pixels are 4-point paths on a sideways-offset 50px grid.
+
+    Sampling each cell at its center ignores the sub-cell slivers some acts carry along edges.
+    """
+    groups: List[Tuple[List[Tuple[float, float, float, float]], str, Dict[str, Any]]] = []
+    edge_votes: Dict[int, int] = {}
+    for layer in obj.get("layers", []):
+        for sh in layer.get("shapes", []):
+            boxes: List[Tuple[float, float, float, float]] = []
+            color: Optional[str] = None
+            op_prop: Dict[str, Any] = {"k": 100}
+            for it in sh.get("it", []):
+                if it.get("ty") == "sh":
+                    xs = [p[0] for p in it["ks"]["k"]["v"]]
+                    ys = [p[1] for p in it["ks"]["k"]["v"]]
+                    boxes.append((min(xs), min(ys), max(xs), max(ys)))
+                    if max(xs) - min(xs) > cell * 0.9:
+                        vote = round(min(xs)) % cell
+                        edge_votes[vote] = edge_votes.get(vote, 0) + 1
+                elif it.get("ty") == "fl":
+                    c = it["c"]["k"]
+                    color = f"#{round(c[0] * 255):02x}{round(c[1] * 255):02x}{round(c[2] * 255):02x}"
+                    op_prop = it.get("o", {"k": 100})
+            if boxes and color is not None:
+                groups.append((boxes, color, op_prop))
+
+    x_off = max(edge_votes, key=lambda v: edge_votes[v]) - cell
+    cols, rows = int(obj["w"]) // cell + 1, int(obj["h"]) // cell
+
+    def cells(box: Tuple[float, float, float, float]) -> List[int]:
+        x0, y0, x1, y1 = box
+        gx0, gx1 = (math.ceil((x - x_off) / cell - 0.5) for x in (x0, x1))
+        gy0, gy1 = (math.ceil(y / cell - 0.5) for y in (y0, y1))
+        return [
+            y * cols + x
+            for y in range(max(0, gy0), min(rows, gy1))
+            for x in range(max(0, gx0), min(cols, gx1))
+        ]
+
+    palette: List[str] = []
+    painted: List[Tuple[List[int], int, Dict[str, Any]]] = []
+    for boxes, color, op_prop in groups:
+        covered = [i for box in boxes for i in cells(box)]
+        if not covered:
+            continue
+        if color not in palette:
+            palette.append(color)
+        painted.append((covered, palette.index(color), op_prop))
+
+    frames: List[List[int]] = []
+    for fi in range(int(obj["op"])):
+        grid = [-1] * (cols * rows)
+        # Lottie paints shapes from last to first (index 0 is front-most)
+        for covered, ci, op_prop in reversed(painted):
+            if _eval_lottie_opacity(op_prop, fi) >= 50.0:
+                for i in covered:
+                    grid[i] = ci
+        frames.append(grid)
+
+    used = [divmod(i, cols) for f in frames for i, v in enumerate(f) if v >= 0]
+    top, bottom = min(y for y, _ in used), max(y for y, _ in used) + 1
+    left, right = min(x for _, x in used), max(x for _, x in used) + 1
+    cropped = [[v for y in range(top, bottom) for v in f[y * cols + left : y * cols + right]] for f in frames]
+    return _encode_frames(
+        right - left, bottom - top, float(obj.get("fr", 12.0)), palette, cropped, source=source, category=category
+    )
+
+
 def rip_claude_lottie(lottie_dir: Optional[Path] = None) -> Dict[str, Dict[str, Any]]:
-    """Extract official seasonal Clawd Lottie JSON animations."""
+    """Extract official Clawd Lottie JSON animations (seasonal and claude.dev acts)."""
     if lottie_dir is None or not lottie_dir.exists():
         return {}
     out: Dict[str, Dict[str, Any]] = {}
@@ -702,6 +840,14 @@ def rip_claude_lottie(lottie_dir: Optional[Path] = None) -> Dict[str, Dict[str, 
             continue
         obj = json.loads(path.read_text(encoding="utf-8"))
         out[source_key] = _rasterize_pixel_lottie(obj, source="claude-web", category=category)
+    for filename, source_key, category in CLAUDE_DEV_ACTS:
+        path = lottie_dir / filename
+        if not path.exists():
+            continue
+        entry = _rasterize_path_lottie(json.loads(path.read_text(encoding="utf-8")), "claude-dev", category)
+        if source_key in TRIM_X:
+            entry = _trim_columns(entry, *TRIM_X[source_key])
+        out[source_key] = entry
     return out
 
 
@@ -733,7 +879,7 @@ def rip_all(
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Extract official Clawd pixel animations.")
     parser.add_argument("--gif-dir", type=Path, default=None, help="Directory containing official claude.ai Clawd GIFs.")
-    parser.add_argument("--lottie-dir", type=Path, default=None, help="Directory containing official seasonal Clawd Lottie JSONs.")
+    parser.add_argument("--lottie-dir", type=Path, default=None, help="Directory containing official Clawd Lottie JSONs.")
     parser.add_argument("--merge", action="store_true", help="Preserve existing animations in ripped_animations.json when re-extracting.")
     args = parser.parse_args()
 

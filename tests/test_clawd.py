@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import random
 import re
 import shutil
@@ -14,12 +15,13 @@ import unittest
 from pathlib import Path
 
 from clawd_pet.animations import ANIM_CATALOG, ANIM_LIST, active_seasonal_event
-from clawd_pet.behavior import BehaviorEngine
+from clawd_pet.behavior import BehaviorEngine, ClipSpec
 from clawd_pet.cowsay_gen import LEGACY_ALIASES, generate_all
 from clawd_pet.minigames import HulaHopGame, ShipItGame, WhichWayGame
 from clawd_pet.pet import PetState, load_state, save_state
 from clawd_pet.pixel_renderer import get_pixel_animation, load_ripped_animations
 from clawd_pet.sprites import ANIMATIONS, Pose, render_pose
+from clawd_pet.transitions import STEP_S, InBetween, draw, neutral_left, shift_columns
 from clawd_pet.tui import BOX_WIDTH, ENCLOSURE_INNER, HD_STAGE_ROWS, TamagotchiApp, _parse_windows_key
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
@@ -64,6 +66,162 @@ class TestAnimationCatalog(unittest.TestCase):
                 max_left = ENCLOSURE_INNER - px.w
                 left_pad = max(0, min(max_left, int(round(target_cx - eff_cx))))
                 self.assertLessEqual(abs((left_pad + eff_cx) - target_cx), 1.0, f"{cid} (flip={flip}) drifted")
+
+
+class TestClawdLooksConsistent(unittest.TestCase):
+    def test_body_and_shade_colors_match_in_every_animation(self) -> None:
+        body, shade = "#d97757", "#bf694d"
+        for name, px in load_ripped_animations().items():
+            self.assertIn(body, px.palette_hex, name)
+            for hx in px.palette_hex:
+                rgb = tuple(int(hx[i : i + 2], 16) for i in (1, 3, 5))
+                for ref in (body, shade):
+                    ref_rgb = tuple(int(ref[i : i + 2], 16) for i in (1, 3, 5))
+                    if hx not in (body, shade):
+                        self.assertGreater(math.dist(rgb, ref_rgb), 20, f"{name} has off-color {hx}")
+
+    def test_frozen_starts_and_ends_on_the_undistorted_neutral_pose(self) -> None:
+        def stage(anim_id: str, frame: int) -> list:
+            px = get_pixel_animation(anim_id)
+            assert px is not None
+            grid = px.compose_frame(frame, target_w=ENCLOSURE_INNER, target_h_rows=HD_STAGE_ROWS)
+            return [[rgb and sum(rgb) > 100 for rgb in row] for row in grid]
+
+        neutral = stage("look_around", 0)
+        self.assertEqual(stage("frozen", 0), neutral)
+        self.assertEqual(stage("frozen", -1), neutral)
+
+
+class TestClipTransitions(unittest.TestCase):
+    def _engine(self, anim_id: str, loops: int = 1) -> BehaviorEngine:
+        eng = BehaviorEngine(event_override="none")
+        eng.current = ClipSpec(anim_id, loops=loops)
+        eng.started_at = 100.0
+        return eng
+
+    def _stage(self, eng: BehaviorEngine, now: float) -> list:
+        grid, _ = eng.compose_stage(now, ENCLOSURE_INNER, HD_STAGE_ROWS)
+        assert grid is not None
+        return grid
+
+    def test_drawn_neutral_pose_matches_the_official_one(self) -> None:
+        px = get_pixel_animation("look_around")
+        assert px is not None
+        official = px.compose_frame(0, target_w=ENCLOSURE_INNER, target_h_rows=HD_STAGE_ROWS)
+        self.assertEqual(draw(InBetween("neutral", 10), ENCLOSURE_INNER, HD_STAGE_ROWS), official)
+
+    def test_every_clip_joins_neutral_or_is_marked(self) -> None:
+        neutral = draw(InBetween("neutral", 10), ENCLOSURE_INNER, HD_STAGE_ROWS)
+        for meta in ANIM_LIST:
+            if meta.enter:
+                continue
+            px = get_pixel_animation(meta.id)
+            assert px is not None
+            grid = px.compose_frame(0, target_w=ENCLOSURE_INNER, target_h_rows=HD_STAGE_ROWS)
+            dx = 10 - neutral_left(px, False, 0)
+            # Sources use pure or near-black eyes, so compare all dark pixels as equal
+            off = sum(
+                a != b and not (a and b and max(sum(a), sum(b)) < 70)
+                for ra, rb in zip(shift_columns(grid, dx), neutral)
+                for a, b in zip(ra, rb)
+            )
+            # Racing Car was scaled down to fit, so its neutral pose is one pixel short
+            allowed = 100 if meta.id == "racing_car" else 0
+            self.assertLessEqual(off, allowed, f"{meta.id} is distorted or needs an enter/leave mark")
+
+    def test_joined_clips_start_at_once_and_interruptions_duck_first(self) -> None:
+        eng = self._engine("look_around")
+        eng.emit("pet_happy", now=100.0)
+        self.assertEqual(eng.in_betweens, [])
+        self.assertEqual(eng.started_at, 100.0)
+
+        eng = self._engine("jump")
+        eng.emit("pet_happy", now=101.0)
+        self.assertEqual([f.pose for f in eng.in_betweens], ["duck", "crouch"])
+        self.assertAlmostEqual(eng.started_at, 101.0 + 2 * STEP_S)
+        self.assertGreater(eng.busy_until, eng.started_at)
+        for now in (101.0, eng.started_at - 1e-9, eng.started_at):
+            self._stage(eng, now)  # float slivers at either end must not run past the frames
+
+    def test_hat_drops_on_and_lifts_off(self) -> None:
+        def hat_top(grid: list) -> int:
+            return min(y for y, row in enumerate(grid) if any(rgb == (213, 84, 80) for rgb in row))
+
+        eng = self._engine("sway", loops=0)
+        eng._play(ClipSpec("santa"), 100.0, finished=True)
+        tops = [hat_top(self._stage(eng, 100.0 + (i + 0.5) * STEP_S)) for i in range(4)]
+        self.assertEqual(tops, sorted(tops))
+        self.assertLess(tops[0], tops[-1])
+        eng._play(ClipSpec("sway", loops=0), 110.0, finished=True)
+        self.assertEqual(len(eng.in_betweens), 3)
+
+    def test_finished_clip_holds_its_last_frame_until_the_next_update(self) -> None:
+        for anim_id, loops in (("wave", 1), ("run", 2)):
+            eng = self._engine(anim_id, loops)
+            end = 100.0 + eng._clip_duration(eng.current)
+            self.assertEqual(self._stage(eng, end + 0.01), self._stage(eng, end - 0.01), anim_id)
+
+    def test_clawd_walks_to_fit_a_wide_clip_and_stays_there(self) -> None:
+        def standing_left(grid: list) -> int:
+            return next(x for x in range(ENCLOSURE_INNER) if any(row[x] for row in grid))
+
+        eng = self._engine("sway", loops=0)
+        eng.x_offset = 6
+        eng._play(ClipSpec("blooming"), 100.0, finished=True)
+        self.assertEqual({f.pose for f in eng.in_betweens}, {"walk"})
+        lefts = [f.left for f in eng.in_betweens]
+        self.assertEqual(lefts, sorted(lefts, reverse=True))
+        spot = standing_left(self._stage(eng, eng.started_at))
+        self.assertEqual(lefts[-1], spot)
+        eng._play(ClipSpec("sway", loops=0), 200.0, finished=True)
+        self.assertEqual(eng.in_betweens, [])
+        self.assertEqual(standing_left(self._stage(eng, 200.0)), spot)
+
+    def test_walking_covers_no_ground_while_standing_still(self) -> None:
+        eng = self._engine("look_around")
+        neutral = draw(InBetween("neutral", 10), ENCLOSURE_INNER, HD_STAGE_ROWS)
+        out, _, back = eng._offstage_scene(next(a for a in ANIM_LIST if a.id == "pool"), False, 1.0)
+        for clip, frames in ((out, range(0, 4)), (back, range(25, 28))):
+            eng._play(clip, 100.0, finished=True)
+            for f in frames:
+                self.assertEqual(self._stage(eng, 100.0 + (f + 0.5) / (12.0 * 1.6)), neutral)
+
+    def test_offstage_scenes_never_share_a_cut_with_standing_clawd(self) -> None:
+        scenes = [a for a in ANIM_LIST if a.enter == "offstage"]
+        self.assertEqual({a.id for a in scenes}, {"cooking", "arcade", "pool", "snowboarding", "lurking"})
+        for meta in scenes:
+            for flip in (False, True) if meta.flippable else (False,):
+                eng = self._engine("look_around")
+                chain = eng._offstage_scene(meta, flip, 1.0)
+                self.assertEqual([c.anim_id for c in chain], ["walk", meta.id, "walk"])
+                neutral = draw(InBetween("neutral", 10), ENCLOSURE_INNER, HD_STAGE_ROWS)
+                now = 100.0
+                for i, clip in enumerate(chain):
+                    eng._play(clip, now, finished=True)
+                    self.assertEqual(eng.in_betweens, [])
+                    first = self._stage(eng, now)
+                    now += eng._clip_duration(clip)
+                    last = self._stage(eng, now - 1e-3)
+                    empty = [[None] * ENCLOSURE_INNER for _ in range(HD_STAGE_ROWS * 2)]
+                    self.assertEqual(first, neutral if i == 0 else empty, f"{meta.id} clip {i} start")
+                    self.assertEqual(last, neutral if i == 2 else empty, f"{meta.id} clip {i} end")
+
+    def test_ambient_switch_waits_for_the_sway_loop_to_finish(self) -> None:
+        eng = BehaviorEngine(event_override="none")
+        state = PetState()
+        state.schedule_window = lambda now=None: (False, False)  # type: ignore[method-assign]
+        sway = get_pixel_animation("sway")
+        assert sway is not None
+        loop_s = len(sway.frames) / ANIM_CATALOG["sway"].fps
+
+        eng.current = ClipSpec("sway", loops=0)
+        clip = eng.current
+        eng.started_at = 100.0
+        eng.next_ambient_switch = 100.0 + loop_s * 1.4
+        eng.update(state, now=100.0 + loop_s * 1.9)
+        self.assertIs(eng.current, clip)
+        eng.update(state, now=100.0 + loop_s * 2.0 + 0.01)
+        self.assertIsNot(eng.current, clip)
 
 
 class TestCompactSprites(unittest.TestCase):
@@ -675,13 +833,13 @@ class TestChristmasEvent(unittest.TestCase):
         pet = PetState(happiness=75.0, energy=80.0, hunger=80.0, hygiene=90.0)
         # With event disabled, seasonal animations never appear in ambient picks
         eng_off = BehaviorEngine(rng=random.Random(1), event_override="none")
-        seen_off = {eng_off._pick_ambient(pet, now=10.0)[0].anim_id for _ in range(300)}
+        seen_off = {c.anim_id for _ in range(300) for c in eng_off._pick_ambient(pet, now=10.0)}
         for seasonal in ("snowman", "ice_skating", "snowboarding", "gift", "bell", "cocoa", "frozen", "santa", "shivering", "sleigh"):
             self.assertNotIn(seasonal, seen_off)
 
         # With christmas enabled, seasonal animations appear in ambient picks
         eng_on = BehaviorEngine(rng=random.Random(1), event_override="christmas")
-        seen_on = {eng_on._pick_ambient(pet, now=10.0)[0].anim_id for _ in range(400)}
+        seen_on = {c.anim_id for _ in range(400) for c in eng_on._pick_ambient(pet, now=10.0)}
         for seasonal in ("snowman", "ice_skating", "snowboarding", "gift", "bell", "cocoa", "santa", "sleigh"):
             self.assertIn(seasonal, seen_on)
 

@@ -32,6 +32,7 @@ from .animations import ANIM_CATALOG, active_seasonal_event
 from .behavior import BehaviorEngine
 from .minigames import HulaHopGame, MiniGame, ShipItGame, WhichWayGame
 from .pet import PetState, StateLock, _clamp, get_state_path, load_state, save_state
+from .pixel_renderer import encode_half_blocks
 from .sprites import (
     CLAWD_ACCENT_RGB,
     CLAWD_BODY_RGB,
@@ -819,16 +820,9 @@ class TamagotchiApp:
         snow_active = self.active_event == "christmas" and self.scene != "minigame" and not self.state.is_critical
 
         if self.mode == "hd":
-            px, frame_idx, clip = self.behavior.current_hd_frame(now_mono)
-            if px is not None:
-                pix_rows = px.render_frame(
-                    frame_idx,
-                    dim=dim_sprite,
-                    target_w=ENCLOSURE_INNER,
-                    target_h_rows=HD_STAGE_ROWS,
-                    flip=clip.flip,
-                    x_offset=self.behavior.x_offset if self.scene != "minigame" else 0,
-                )
+            grid, clip = self.behavior.compose_stage(now_mono, ENCLOSURE_INNER, HD_STAGE_ROWS, dim=dim_sprite)
+            if grid is not None:
+                pix_rows = encode_half_blocks(grid)
             else:
                 pix_rows = [" " * ENCLOSURE_INNER] * HD_STAGE_ROWS
 
